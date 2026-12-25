@@ -12,7 +12,7 @@ Linux için, sistem tepsisinde çalışan bir OpenVPN arayüzü. Rust ve [Slint]
 - Hatalar anlaşılır bir cümleyle söylenir, ham günlük bir sekme ötede ve kopyalanabilir
 - Kullanıcı adı ve parola ya da anahtar parolası gerekiyorsa pencerede sorar, diske yazmaz
 - Uygulama çökse bile VPN açık kalır; yeniden açılınca bağlantıyı devralır
-- Açık ve koyu temaya uyar, bellekte yaklaşık 10 MB yer kaplar
+- Açık ve koyu temaya uyar, bellekte yaklaşık 25 MB yer kaplar
 
 <img src="docs/adimlar.png" width="400" alt="Bağlanma adımları"> <img src="docs/acik-tema.png" width="400" alt="Açık tema">
 

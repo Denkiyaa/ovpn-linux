@@ -15,7 +15,7 @@ name = "ovpn-tray"
 path = "src/main.rs"
 
 [dependencies]
-# Yazılım çizicisi: GPU çizicisiyle aynı görüntü, 120 MB yerine 22 MB bellek
+# Yazılım çizicisi: GPU çizicisiyle aynı görüntü, çok daha az bellek
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
 ksni = { version = "0.4", features = ["blocking"] }
 notify-rust = "4.19"
