@@ -1,0 +1,485 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Phase } from "theme.slint";
+import { Button, ButtonKind, TrashButton, Tab, Field } from "widgets.slint";
+
+export { Phase, Theme }
+
+export struct ProfileItem { name: string, detail: string, live: bool }
+export struct StepItem { title: string, time: string, done: bool, active: bool }
+export struct StatItem { label: string, value: string }
+export enum Dialog { none, login, confirm }
+
+component ProfileRow inherits Rectangle {
+    in property <ProfileItem> item;
+    in property <bool> selected;
+    in property <Phase> phase;
+    callback clicked;
+
+    height: 56px;
+    border-radius: 9px;
+    background: selected ? Theme.raised : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: item.name;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+
+    touch := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.item.name; color: Theme.ink; font-size: 14px; font-weight: root.selected ? 600 : 500; overflow: elide; }
+            Text { text: root.item.detail; color: Theme.muted; font-size: 12px; overflow: elide; }
+        }
+        if root.item.live: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: Theme.phase-color(root.phase); }
+        }
+    }
+}
+
+component StepRow inherits HorizontalLayout {
+    in property <StepItem> item;
+    in property <bool> first;
+    in property <bool> last;
+    spacing: 14px;
+    min-height: 26px;
+    preferred-height: 38px;
+    max-height: 44px;
+    Rectangle {
+        width: 20px;
+        // adımları birleştiren çizgi
+        if !root.first: Rectangle {
+            width: 2px; y: 0px; height: parent.height / 2 - 11px;
+            background: root.item.done || root.item.active ? Theme.ok : Theme.line;
+        }
+        if !root.last: Rectangle {
+            width: 2px; y: parent.height / 2 + 11px; height: parent.height / 2 - 11px;
+            background: root.item.done ? Theme.ok : Theme.line;
+        }
+        if root.item.done: Rectangle {
+            width: 20px; height: 20px; border-radius: 10px;
+            background: Theme.ok;
+            Path {
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                stroke: Theme.panel; stroke-width: 2px;
+                commands: "M 1 5.2 L 4 8 L 9 2.2";
+            }
+        }
+        if root.item.active: Path {
+            width: 20px; height: 20px;
+            viewbox-width: 20; viewbox-height: 20;
+            stroke: Theme.accent; stroke-width: 2.5px;
+            commands: "M 10 1.5 A 8.5 8.5 0 1 1 1.5 10";
+            transform-rotation: 360deg * mod(animation-tick(), 1s) / 1s;
+        }
+        if !root.item.done && !root.item.active: Rectangle {
+            width: 20px; height: 20px; border-radius: 10px;
+            border-width: 2px; border-color: Theme.line;
+        }
+    }
+    Text {
+        text: root.item.title;
+        font-size: 14px;
+        font-weight: root.item.active ? 600 : 400;
+        color: root.item.done || root.item.active ? Theme.ink : Theme.muted;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+    Text { text: root.item.time; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+}
+
+component Speed inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> key;
+    // Rakamlar değiştikçe yanındaki sütun oynamasın
+    min-width: 128px;
+    spacing: 2px;
+    HorizontalLayout {
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 12px; height: 3px; border-radius: 1.5px; background: root.key; }
+        }
+        Text { text: root.label; font-size: 12px; color: Theme.muted; }
+    }
+    Text { text: root.value; font-size: 22px; font-weight: 600; color: Theme.ink; }
+}
+
+export component AppWindow inherits Window {
+    title: "OVPN Tray";
+    icon: @image-url("../assets/ovpn-tray.svg");
+    preferred-width: 800px;
+    preferred-height: 560px;
+    min-width: 660px;
+    min-height: 480px;
+    background: Theme.bg;
+    default-font-size: 14px;
+
+    in property <[ProfileItem]> profiles;
+    in property <int> selected: -1;
+    // Seçili profilin durumu; başka bir profil bağlıysa "idle"
+    in property <Phase> phase;
+    // Çalışan bağlantının durumu
+    in property <Phase> live-phase;
+    in property <string> headline;
+    in property <string> subline;
+    in property <string> problem;
+    in property <string> main-action;
+    in property <bool> main-enabled: true;
+    in property <[StepItem]> steps;
+    in property <[StatItem]> stats;
+    in property <string> down-rate;
+    in property <string> up-rate;
+    in property <string> peak;
+    in property <int> chart-revision;
+    in property <string> log-text;
+    in-out property <int> tab: 0;
+
+    in-out property <Dialog> dialog: Dialog.none;
+    in property <string> dialog-title;
+    in property <string> dialog-body;
+    in property <string> dialog-accept;
+    in property <bool> dialog-danger;
+    in property <bool> login-username: true;
+    // Yanlış parolada yeniden yazılmasın diye pencereler arasında kalır
+    in-out property <string> login-user;
+
+    callback select(int);
+    callback add-profile;
+    callback delete-profile;
+    callback main-clicked;
+    callback login(string, string);
+    callback dialog-accepted;
+    callback dialog-cancelled;
+    // seri: 0 indirme, 1 yükleme; alan: çizginin altını kapat
+    pure callback chart-path(float, float, int, bool, int) -> string;
+
+    private property <bool> has-profiles: profiles.length > 0;
+    private property <bool> shows-steps: phase == Phase.connecting || phase == Phase.reconnecting;
+
+    HorizontalLayout {
+        // --- profiller ---
+        Rectangle {
+            width: 244px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    Text {
+                        text: "Profiller";
+                        color: Theme.muted;
+                        font-size: 13px;
+                        font-weight: 600;
+                        height: 26px;
+                        vertical-alignment: center;
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 2px;
+                        for item[i] in root.profiles: ProfileRow {
+                            item: item;
+                            selected: i == root.selected;
+                            phase: root.live-phase;
+                            clicked => { root.select(i); }
+                        }
+                    }
+                }
+                if root.has-profiles: Button { label: "Profil ekle"; clicked => { root.add-profile(); } }
+            }
+        }
+
+        // --- seçili profil ---
+        if !root.has-profiles: VerticalLayout {
+            alignment: center;
+            padding: 48px;
+            spacing: 10px;
+            horizontal-stretch: 1;
+            Text { text: "Henüz profil yok"; font-size: 24px; font-weight: 600; color: Theme.ink; horizontal-alignment: center; }
+            Text {
+                text: "VPN sağlayıcından aldığın .ovpn dosyasını ekleyince buradan tek tıkla bağlanırsın.";
+                color: Theme.muted; wrap: word-wrap; horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 12px;
+                Button { label: "Profil ekle"; kind: ButtonKind.primary; clicked => { root.add-profile(); } }
+            }
+            if root.problem != "": Text {
+                text: root.problem; color: Theme.danger; wrap: word-wrap; horizontal-alignment: center;
+            }
+        }
+        if root.has-profiles: VerticalLayout {
+            horizontal-stretch: 1;
+            padding: 24px;
+            padding-top: 20px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: root.headline;
+                        font-size: 28px;
+                        font-weight: 600;
+                        color: root.phase == Phase.idle ? Theme.ink : Theme.phase-color(root.phase);
+                        overflow: elide;
+                        accessible-role: text;
+                    }
+                    Text { text: root.subline; color: Theme.muted; font-size: 13px; overflow: elide; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TrashButton {
+                        label: "Profili sil";
+                        enabled: !root.profiles[root.selected].live;
+                        clicked => { root.delete-profile(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        min-width: 148px;
+                        label: root.main-action;
+                        enabled: root.main-enabled;
+                        kind: root.phase == Phase.idle || root.phase == Phase.failed ? ButtonKind.primary : ButtonKind.quiet;
+                        clicked => { root.main-clicked(); }
+                    }
+                }
+            }
+
+            if root.problem != "": Rectangle {
+                private property <color> tone: root.phase == Phase.failed ? Theme.danger : Theme.accent;
+                border-radius: 9px;
+                background: tone.with-alpha(Theme.dark ? 14% : 10%);
+                VerticalLayout {
+                    padding: 11px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    Text { text: root.problem; color: Theme.ink; font-size: 13px; wrap: word-wrap; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 22px;
+                alignment: start;
+                Tab { label: "Durum"; selected: root.tab == 0; clicked => { root.tab = 0; } }
+                Tab { label: "Günlük"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+            }
+
+            if root.tab == 0: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 16px;
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 150px;
+                    border-radius: 12px;
+                    background: Theme.panel;
+                    border-width: Theme.dark ? 0px : 1px;
+                    border-color: Theme.line;
+                    clip: true;
+
+                    if root.shows-steps: VerticalLayout {
+                        padding: 18px;
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        alignment: center;
+                        for s[i] in root.steps: StepRow {
+                            item: s;
+                            first: i == 0;
+                            last: i == root.steps.length - 1;
+                        }
+                    }
+
+                    if root.phase == Phase.connected: Rectangle {
+                        chart := Rectangle {
+                            y: 76px;
+                            height: parent.height - 76px;
+                            for l in [1, 2, 3]: Rectangle {
+                                y: parent.height * l / 4;
+                                height: 1px;
+                                background: Theme.line.with-alpha(55%);
+                            }
+                            for serie in [0, 1]: Rectangle {
+                                private property <color> tone: serie == 0 ? Theme.down : Theme.accent;
+                                Path {
+                                    viewbox-width: self.width / 1px;
+                                    viewbox-height: self.height / 1px;
+                                    fill: tone.with-alpha(serie == 0 ? 16% : 8%);
+                                    commands: root.chart-path(self.width / 1px, self.height / 1px, serie, true, root.chart-revision);
+                                }
+                                Path {
+                                    viewbox-width: self.width / 1px;
+                                    viewbox-height: self.height / 1px;
+                                    stroke: tone;
+                                    stroke-width: 2px;
+                                    commands: root.chart-path(self.width / 1px, self.height / 1px, serie, false, root.chart-revision);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            y: 14px;
+                            height: 52px;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 16px;
+                            Speed { label: "İndirme"; value: root.down-rate; key: Theme.down; }
+                            Speed { label: "Yükleme"; value: root.up-rate; key: Theme.accent; }
+                            Text {
+                                text: chart.width > 440px ? root.peak : "";
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                horizontal-alignment: right;
+                                color: Theme.muted;
+                                font-size: 12px;
+                            }
+                        }
+                    }
+
+                    if !root.shows-steps && root.phase != Phase.connected: VerticalLayout {
+                        alignment: center;
+                        padding: 24px;
+                        Text {
+                            text: root.phase == Phase.disconnecting ? "Tünel kapatılıyor"
+                                : root.phase == Phase.failed ? "Ayrıntılar için Günlük sekmesine bak."
+                                : "Bağlanınca trafik burada görünür.";
+                            color: Theme.muted;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                grid := Rectangle {
+                    height: ceil(root.stats.length / 3) * 50px;
+                    vertical-stretch: 0;
+                    for s[i] in root.stats: VerticalLayout {
+                        x: mod(i, 3) * grid.width / 3;
+                        y: floor(i / 3) * 50px;
+                        width: grid.width / 3 - 12px;
+                        height: 44px;
+                        spacing: 2px;
+                        alignment: start;
+                        Text { text: s.label; color: Theme.muted; font-size: 12px; }
+                        Text { text: s.value; color: Theme.ink; font-size: 15px; font-weight: 500; overflow: elide; }
+                    }
+                }
+            }
+
+            if root.tab == 1: Rectangle {
+                vertical-stretch: 1;
+                border-radius: 12px;
+                background: Theme.panel;
+                border-width: Theme.dark ? 0px : 1px;
+                border-color: Theme.line;
+                if root.log-text == "": Text { text: "Bağlanınca OpenVPN'in yazdıkları burada görünür."; color: Theme.muted; }
+                if root.log-text != "": VerticalLayout {
+                    padding: 14px;
+                    padding-right: 6px;
+                    spacing: 10px;
+                    scroll := ScrollView {
+                        content-width: self.visible-width;
+                        content-height: max(self.visible-height, log.preferred-height);
+                        log := TextInput {
+                            width: scroll.visible-width - 10px;
+                            read-only: true;
+                            single-line: false;
+                            wrap: word-wrap;
+                            text: root.log-text;
+                            font-size: 12px;
+                            color: Theme.ink;
+                            selection-background-color: Theme.accent;
+                            selection-foreground-color: Theme.on-accent;
+                            accessible-role: text-input;
+                            accessible-label: "Bağlantı günlüğü";
+                        }
+                        function to-end() { self.content-y = min(0px, self.visible-height - self.content-height); }
+                        changed content-height => { to-end(); }
+                        init => { to-end(); }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        padding-right: 8px;
+                        Button { label: "Günlüğü kopyala"; clicked => { log.select-all(); log.copy(); log.clear-selection(); } }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- pencereler ---
+    if root.dialog != Dialog.none: Rectangle {
+        background: #000000.with-alpha(Theme.dark ? 60% : 35%);
+        TouchArea { }
+        keys := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { root.dialog-cancelled(); return accept; }
+                if (e.text == Key.Return && root.dialog == Dialog.confirm) { root.dialog-accepted(); return accept; }
+                reject
+            }
+            Rectangle {
+                width: min(400px, parent.width - 48px);
+                height: content.preferred-height;
+                border-radius: 14px;
+                background: Theme.panel;
+                border-width: 1px;
+                border-color: Theme.line;
+                content := VerticalLayout {
+                    padding: 22px;
+                    spacing: 14px;
+                    Text { text: root.dialog-title; font-size: 18px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
+                    if root.dialog-body != "": Text { text: root.dialog-body; color: Theme.muted; wrap: word-wrap; }
+                    if root.dialog == Dialog.login: VerticalLayout {
+                        spacing: 12px;
+                        user := Field {
+                            visible: root.login-username;
+                            height: root.login-username ? self.preferred-height : 0px;
+                            label: "Kullanıcı adı";
+                            text <=> root.login-user;
+                            accepted => { pass.grab-focus(); }
+                        }
+                        pass := Field {
+                            label: "Parola";
+                            password: true;
+                            accepted => { root.login(user.text, pass.text); }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            Button { label: "Vazgeç"; clicked => { root.dialog-cancelled(); } }
+                            Button { label: root.dialog-accept; kind: ButtonKind.primary; clicked => { root.login(user.text, pass.text); } }
+                        }
+                        init => { if (root.login-username && root.login-user == "") { user.grab-focus(); } else { pass.grab-focus(); } }
+                    }
+                    if root.dialog == Dialog.confirm: HorizontalLayout {
+                        alignment: end;
+                        spacing: 10px;
+                        padding-top: 6px;
+                        Button { label: "Vazgeç"; clicked => { root.dialog-cancelled(); } }
+                        Button {
+                            label: root.dialog-accept;
+                            kind: root.dialog-danger ? ButtonKind.danger : ButtonKind.primary;
+                            clicked => { root.dialog-accepted(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

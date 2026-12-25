@@ -1,0 +1,139 @@
+import { Theme } from "theme.slint";
+
+export enum ButtonKind { primary, quiet, danger }
+
+// Fare, klavye ve ekran okuyucu davranışı tek yerde
+component Pressable {
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <length> radius: 9px;
+    out property <bool> hovered: touch.has-hover && enabled;
+    out property <bool> down: touch.pressed;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { clicked(); } }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    @children
+    if focus.has-focus: Rectangle {
+        x: -3px; y: -3px;
+        width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: root.radius + 3px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+export component Button inherits Pressable {
+    in property <ButtonKind> kind: ButtonKind.quiet;
+    private property <color> fill: kind == ButtonKind.primary ? (root.hovered ? Theme.accent-hover : Theme.accent)
+        : kind == ButtonKind.danger ? (root.hovered ? Theme.danger.brighter(8%) : Theme.danger)
+        : (root.hovered ? Theme.raised : Theme.panel);
+    height: 40px;
+    min-width: text.preferred-width + 36px;
+    horizontal-stretch: 0;
+    opacity: root.enabled ? 1 : 0.5;
+    Rectangle {
+        border-radius: root.radius;
+        background: root.fill;
+        border-width: root.kind == ButtonKind.quiet ? 1px : 0px;
+        border-color: Theme.line;
+        animate background { duration: 120ms; }
+        text := Text {
+            width: 100%;
+            text: root.label;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.kind == ButtonKind.primary ? Theme.on-accent
+                : root.kind == ButtonKind.danger ? (Theme.dark ? #210605 : #ffffff) : Theme.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component TrashButton inherits Pressable {
+    width: 40px;
+    height: 40px;
+    opacity: root.enabled ? 1 : 0.35;
+    Rectangle {
+        border-radius: root.radius;
+        background: root.hovered ? Theme.raised : transparent;
+        Path {
+            width: 18px; height: 18px;
+            viewbox-width: 18; viewbox-height: 18;
+            stroke: root.hovered ? Theme.danger : Theme.muted;
+            stroke-width: 1.5px;
+            commands: "M 2.5 4.5 H 15.5 M 6.5 4.5 V 2.5 H 11.5 V 4.5 M 4 4.5 L 4.8 15.5 H 13.2 L 14 4.5 M 7.4 7.5 V 12.5 M 10.6 7.5 V 12.5";
+        }
+    }
+}
+
+export component Tab inherits Pressable {
+    in property <bool> selected;
+    accessible-role: tab;
+    accessible-item-selected: selected;
+    height: 34px;
+    width: text.preferred-width;
+    radius: 4px;
+    text := Text {
+        text: root.label;
+        font-size: 14px;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected || root.hovered ? Theme.ink : Theme.muted;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: root.selected ? Theme.ink : transparent;
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> password;
+    in-out property <string> text <=> input.text;
+    callback accepted;
+    public function grab-focus() { input.focus(); }
+    spacing: 6px;
+    Text { text: root.label; color: Theme.muted; font-size: 13px; }
+    Rectangle {
+        height: 40px;
+        border-radius: 9px;
+        background: Theme.bg;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.line;
+        clip: true;
+        input := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            single-line: true;
+            input-type: root.password ? InputType.password : InputType.text;
+            vertical-alignment: center;
+            font-size: 14px;
+            color: Theme.ink;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accepted => { root.accepted(); }
+        }
+    }
+}

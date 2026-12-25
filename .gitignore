@@ -1,4 +1,11 @@
-__pycache__/
-*.pyc
+/target
+
+# VPN profilleri, anahtarlar ve parolalar asla repoya girmez
 *.ovpn
 *.conf
+*.key
+*.crt
+*.pem
+*.p12
+*.pfx
+*auth*.txt

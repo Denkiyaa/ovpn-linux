@@ -1,0 +1,32 @@
+[package]
+name = "ovpn-tray"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Linux için sistem tepsisinde çalışan OpenVPN arayüzü"
+repository = "https://github.com/Denkiyaa/ovpn-linux"
+publish = false
+
+[lib]
+name = "ovpn_tray"
+
+[[bin]]
+name = "ovpn-tray"
+path = "src/main.rs"
+
+[dependencies]
+# Yazılım çizicisi: GPU çizicisiyle aynı görüntü, 120 MB yerine 22 MB bellek
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+ksni = { version = "0.4", features = ["blocking"] }
+notify-rust = "4.19"
+rfd = "0.18"
+resvg = { version = "0.50", default-features = false }
+libc = "0.2"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

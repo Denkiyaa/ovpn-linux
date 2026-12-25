@@ -1,0 +1,32 @@
+import { Palette } from "std-widgets.slint";
+
+export enum Phase { idle, connecting, connected, reconnecting, disconnecting, failed }
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme != ColorScheme.light;
+
+    out property <color> bg: dark ? #121820 : #f7f8fa;
+    out property <color> sidebar: dark ? #0d1219 : #eceff3;
+    out property <color> panel: dark ? #19212b : #ffffff;
+    out property <color> raised: dark ? #212b37 : #ffffff;
+    out property <color> hover: dark ? #18202a : #e2e7ed;
+    out property <color> line: dark ? #28333f : #d8dee6;
+
+    out property <color> ink: dark ? #e8edf3 : #16202b;
+    out property <color> muted: dark ? #93a0ae : #566372;
+
+    // OpenVPN'in turuncusu: eylem ve yükleme çizgisi
+    out property <color> accent: dark ? #f08a24 : #d96f0a;
+    out property <color> accent-hover: dark ? #ff9c3a : #c26208;
+    out property <color> on-accent: dark ? #1c1003 : #ffffff;
+    out property <color> down: dark ? #4cc3c7 : #0f8a90;
+    out property <color> ok: dark ? #4ec28f : #1f8a5c;
+    out property <color> danger: dark ? #ef7268 : #c23b31;
+
+    public pure function phase-color(p: Phase) -> color {
+        if (p == Phase.connected) { return ok; }
+        if (p == Phase.failed) { return danger; }
+        if (p == Phase.idle) { return muted; }
+        return accent;
+    }
+}
