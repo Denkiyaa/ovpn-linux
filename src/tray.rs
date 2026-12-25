@@ -28,10 +28,13 @@ pub struct View {
 
 pub struct Tray {
     view: View,
-    act: Box<dyn Fn(Action) + Send>,
+    act: Box<Act>,
 }
 
-pub fn spawn(act: impl Fn(Action) + Send + 'static) -> Option<Handle<Tray>> {
+/// İkinci değer, tıklamayla gelen Wayland etkinleştirme jetonu: pencerenin öne gelmesine izin verir.
+type Act = dyn Fn(Action, Option<String>) + Send;
+
+pub fn spawn(act: impl Fn(Action, Option<String>) + Send + 'static) -> Option<Handle<Tray>> {
     Tray { view: View::default(), act: Box::new(act) }
         .spawn()
         .inspect_err(|e| eprintln!("ovpn-tray: sistem tepsisi kullanılamıyor: {e}"))
@@ -51,9 +54,19 @@ pub fn color(phase: Phase) -> &'static str {
     }
 }
 
-/// Tünel ağzı simgesi, durumun renginde.
+/// Kalkanın içindeki işaret. Durum yalnızca renkten anlaşılmasın diye her durumda değişir.
+fn glyph(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Idle => include_str!("../assets/tray/idle.svg"),
+        Phase::Connected => include_str!("../assets/tray/connected.svg"),
+        Phase::Connecting | Phase::Reconnecting | Phase::Disconnecting => include_str!("../assets/tray/busy.svg"),
+        Phase::Failed => include_str!("../assets/tray/failed.svg"),
+    }
+}
+
+/// Kalkan simgesi, durumun renginde.
 fn icon(phase: Phase, size: u32) -> Option<ksni::Icon> {
-    let svg = include_str!("../assets/tray.svg").replace("#STATE", color(phase));
+    let svg = glyph(phase).replace("#STATE", color(phase));
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
     let mut pixmap = tiny_skia::Pixmap::new(size, size)?;
     let scale = size as f32 / tree.size().width();
@@ -82,15 +95,15 @@ impl ksni::Tray for Tray {
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip { title: "OVPN Tray".into(), description: self.view.status.clone(), ..Default::default() }
     }
-    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
-        (self.act)(Action::ToggleWindow);
+    fn activate(&mut self, _x: i32, _y: i32, token: Option<String>) {
+        (self.act)(Action::ToggleWindow, token);
     }
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let item = |label: String, action: Action| -> MenuItem<Self> {
             StandardItem {
                 // tek "_" menülerde kısayol harfi sayılır ve görünmez
                 label: label.replace('_', "__"),
-                activate: Box::new(move |t: &mut Self, _| (t.act)(action.clone())),
+                activate: Box::new(move |t: &mut Self, token| (t.act)(action.clone(), token)),
                 ..Default::default()
             }
             .into()
@@ -112,5 +125,20 @@ impl ksni::Tray for Tray {
         menu.push(item("Pencereyi göster".into(), Action::ShowWindow));
         menu.push(item("Çıkış".into(), Action::Quit));
         menu
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_phase_has_an_icon() {
+        use Phase::*;
+        for phase in [Idle, Connecting, Connected, Reconnecting, Disconnecting, Failed] {
+            let icon = icon(phase, 22).expect("simge çizilemedi");
+            assert_eq!(icon.data.len(), 22 * 22 * 4);
+            assert!(icon.data.chunks(4).any(|argb| argb[0] == 255), "{phase:?} simgesi boş");
+        }
     }
 }

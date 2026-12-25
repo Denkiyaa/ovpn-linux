@@ -33,6 +33,8 @@ target="${CARGO_TARGET_DIR:-target}"
 
 install -Dm755 "$target/release/ovpn-tray" "$bin"
 install -Dm644 assets/ovpn-tray.svg "$icon"
+# Açık Plasma oturumu eski simgeyi önbellekte tutmasın
+dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
 mkdir -p "$(dirname "$desktop")"
 sed "s|@BIN@|$bin|" assets/ovpn-tray.desktop > "$desktop"
 if [ "${1:-}" = --autostart ]; then

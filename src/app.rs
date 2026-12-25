@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ksni::blocking::Handle;
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, LogicalSize, Model as _, SharedString, Timer, TimerMode, VecModel};
 
 use crate::format;
@@ -94,12 +95,14 @@ pub struct App {
     chart_revision: Cell<i32>,
     last_tray: RefCell<tray::View>,
     ticker: Timer,
+    /// Son tepsi tıklamasının etkinleştirme jetonu
+    activation: RefCell<Option<String>>,
 }
 
 pub fn run(listener: UnixListener, hidden: bool) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     let _ = slint::set_xdg_app_id("ovpn-tray");
-    let tray = tray::spawn(|action| on_app(move |app| app.tray_action(action)));
+    let tray = tray::spawn(|action, token| on_app(move |app| app.tray_action(action, token)));
     let app = Rc::new(App {
         ui,
         tray,
@@ -111,6 +114,7 @@ pub fn run(listener: UnixListener, hidden: bool) -> Result<(), slint::PlatformEr
         chart_revision: Cell::new(0),
         last_tray: RefCell::default(),
         ticker: Timer::default(),
+        activation: RefCell::default(),
     });
     app.wire();
     APP.with(|a| a.set(app.clone()).ok());
@@ -190,10 +194,20 @@ impl App {
         if self.ui.window().is_visible() {
             let _ = self.ui.hide();
         }
+        if let Some(token) = self.activation.take() {
+            // SAFETY: Ortamı yalnızca Rust kodu okuyor, o da std'nin kilidinden geçiyor.
+            // Pencere açılırken winit jetonu okuyup değişkeni siliyor.
+            unsafe { std::env::set_var("XDG_ACTIVATION_TOKEN", token) };
+        }
         if let Err(e) = self.ui.show() {
             eprintln!("ovpn-tray: pencere açılamadı: {e}");
         }
         self.refresh();
+    }
+
+    /// Pencere açık ve kullanıcının önünde mi? Arkada kalmışsa ya da küçültülmüşse değil.
+    fn in_front(&self) -> bool {
+        self.ui.window().is_visible() && self.ui.window().with_winit_window(|w| w.has_focus()).unwrap_or(false)
     }
 
     fn resize(&self, (width, height): (f32, f32)) {
@@ -216,9 +230,10 @@ impl App {
         }
     }
 
-    fn tray_action(self: &Rc<Self>, action: Action) {
+    fn tray_action(self: &Rc<Self>, action: Action, token: Option<String>) {
+        self.activation.replace(token);
         match action {
-            Action::ToggleWindow if self.ui.window().is_visible() => {
+            Action::ToggleWindow if self.in_front() => {
                 let _ = self.ui.hide();
             }
             Action::ToggleWindow | Action::ShowWindow => self.show(),
