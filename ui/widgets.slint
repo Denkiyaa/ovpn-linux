@@ -3,13 +3,15 @@ import { Theme } from "theme.slint";
 export enum ButtonKind { primary, quiet, danger }
 
 // Fare, klavye ve ekran okuyucu davranışı tek yerde
-component Pressable {
+export component Pressable {
     in property <bool> enabled: true;
     in property <string> label;
     in property <length> radius: 9px;
     out property <bool> hovered: touch.has-hover && enabled;
     out property <bool> down: touch.pressed;
     callback clicked;
+    // Yukarı/aşağı ok: -1 / +1
+    callback stepped(int);
 
     accessible-role: button;
     accessible-label: label;
@@ -21,6 +23,8 @@ component Pressable {
         focus-on-click: false;
         key-pressed(e) => {
             if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            if (e.text == Key.UpArrow) { root.stepped(-1); return accept; }
+            if (e.text == Key.DownArrow) { root.stepped(1); return accept; }
             reject
         }
     }
@@ -67,7 +71,9 @@ export component Button inherits Pressable {
     }
 }
 
-export component TrashButton inherits Pressable {
+component IconButton inherits Pressable {
+    in property <string> glyph;
+    in property <color> hover-color: Theme.ink;
     width: 40px;
     height: 40px;
     opacity: root.enabled ? 1 : 0.35;
@@ -77,11 +83,28 @@ export component TrashButton inherits Pressable {
         Path {
             width: 18px; height: 18px;
             viewbox-width: 18; viewbox-height: 18;
-            stroke: root.hovered ? Theme.danger : Theme.muted;
+            stroke: root.hovered ? root.hover-color : Theme.muted;
             stroke-width: 1.5px;
-            commands: "M 2.5 4.5 H 15.5 M 6.5 4.5 V 2.5 H 11.5 V 4.5 M 4 4.5 L 4.8 15.5 H 13.2 L 14 4.5 M 7.4 7.5 V 12.5 M 10.6 7.5 V 12.5";
+            commands: root.glyph;
         }
     }
+}
+
+export component TrashButton inherits IconButton {
+    hover-color: Theme.danger;
+    glyph: "M 2.5 4.5 H 15.5 M 6.5 4.5 V 2.5 H 11.5 V 4.5 M 4 4.5 L 4.8 15.5 H 13.2 L 14 4.5 M 7.4 7.5 V 12.5 M 10.6 7.5 V 12.5";
+}
+
+export component AddButton inherits IconButton {
+    glyph: "M 9 3 V 15 M 3 9 H 15";
+}
+
+// Dikey ve geniş görünüm arasında geçer; simge geçilecek görünümü gösterir
+export component ViewButton inherits IconButton {
+    in property <bool> wide;
+    label: wide ? "Dikey görünüm" : "Geniş görünüm";
+    height: 34px;
+    glyph: wide ? "M 5 2.5 H 13 V 15.5 H 5 Z M 7.5 12.5 H 10.5" : "M 2 4 H 16 V 14 H 2 Z M 7 4 V 14";
 }
 
 export component Tab inherits Pressable {

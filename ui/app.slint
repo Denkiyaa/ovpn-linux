@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Phase } from "theme.slint";
-import { Button, ButtonKind, TrashButton, Tab, Field } from "widgets.slint";
+import { Pressable, Button, ButtonKind, TrashButton, AddButton, ViewButton, Tab, Field } from "widgets.slint";
 
 export { Phase, Theme }
 
@@ -38,6 +38,83 @@ component ProfileRow inherits Rectangle {
         if root.item.live: VerticalLayout {
             alignment: center;
             Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: Theme.phase-color(root.phase); }
+        }
+    }
+}
+
+// Dikey görünümde profil listesinin yerini tutan açılır seçici
+component ProfileSelect inherits Pressable {
+    in property <[ProfileItem]> items;
+    in property <int> selected;
+    in property <Phase> phase;
+    callback select(int);
+
+    accessible-role: combobox;
+    accessible-value: items[selected].name;
+    label: "Profil";
+    height: 44px;
+    clicked => { popup.show(); }
+    stepped(by) => {
+        if (selected + by >= 0 && selected + by < items.length) { select(selected + by); }
+    }
+
+    Rectangle {
+        border-radius: root.radius;
+        background: root.hovered ? Theme.raised : Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 10px;
+            Text {
+                text: root.items[root.selected].name;
+                color: Theme.ink;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            if root.items[root.selected].live: VerticalLayout {
+                alignment: center;
+                Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: Theme.phase-color(root.phase); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Path {
+                    width: 12px; height: 12px;
+                    viewbox-width: 12; viewbox-height: 12;
+                    stroke: Theme.muted; stroke-width: 1.6px;
+                    commands: "M 2 4 L 6 8 L 10 4";
+                }
+            }
+        }
+    }
+    popup := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        height: min(5.5, root.items.length) * 58px + 10px;
+        Rectangle {
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            ScrollView {
+                x: 5px; y: 5px;
+                width: parent.width - 10px;
+                height: parent.height - 10px;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 2px;
+                    for item[i] in root.items: ProfileRow {
+                        item: item;
+                        selected: i == root.selected;
+                        phase: root.phase;
+                        clicked => { root.select(i); popup.close(); }
+                    }
+                }
+            }
         }
     }
 }
@@ -116,10 +193,12 @@ component Speed inherits VerticalLayout {
 export component AppWindow inherits Window {
     title: "OVPN Tray";
     icon: @image-url("../assets/ovpn-tray.svg");
-    preferred-width: 800px;
-    preferred-height: 560px;
-    min-width: 660px;
-    min-height: 480px;
+    // Dikey açılır; genişletilince profil listesi yana çıkar
+    out property <bool> wide: self.width >= 640px;
+    preferred-width: 380px;
+    preferred-height: 640px;
+    min-width: 340px;
+    min-height: 540px;
     background: Theme.bg;
     default-font-size: 14px;
 
@@ -130,7 +209,9 @@ export component AppWindow inherits Window {
     // Çalışan bağlantının durumu
     in property <Phase> live-phase;
     in property <string> headline;
-    in property <string> subline;
+    in property <string> profile-name;
+    // Seçili olandan başka bir profil bağlıysa adı
+    in property <string> live-elsewhere;
     in property <string> problem;
     in property <string> main-action;
     in property <bool> main-enabled: true;
@@ -156,6 +237,7 @@ export component AppWindow inherits Window {
     callback add-profile;
     callback delete-profile;
     callback main-clicked;
+    callback toggle-view;
     callback login(string, string);
     callback dialog-accepted;
     callback dialog-cancelled;
@@ -165,9 +247,14 @@ export component AppWindow inherits Window {
     private property <bool> has-profiles: profiles.length > 0;
     private property <bool> shows-steps: phase == Phase.connecting || phase == Phase.reconnecting;
 
+    // x/y: pencere boyutu görünümü belirler, görünüm pencere boyutunu değil
     HorizontalLayout {
-        // --- profiller ---
-        Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        // --- profiller (geniş görünüm) ---
+        if root.wide: Rectangle {
             width: 244px;
             background: Theme.sidebar;
             VerticalLayout {
@@ -205,7 +292,7 @@ export component AppWindow inherits Window {
         // --- seçili profil ---
         if !root.has-profiles: VerticalLayout {
             alignment: center;
-            padding: 48px;
+            padding: root.wide ? 48px : 28px;
             spacing: 10px;
             horizontal-stretch: 1;
             Text { text: "Henüz profil yok"; font-size: 24px; font-weight: 600; color: Theme.ink; horizontal-alignment: center; }
@@ -224,9 +311,32 @@ export component AppWindow inherits Window {
         }
         if root.has-profiles: VerticalLayout {
             horizontal-stretch: 1;
-            padding: 24px;
-            padding-top: 20px;
+            padding: root.wide ? 24px : 18px;
+            padding-top: root.wide ? 20px : 16px;
             spacing: 14px;
+
+            if !root.wide: HorizontalLayout {
+                spacing: 4px;
+                ProfileSelect {
+                    horizontal-stretch: 1;
+                    items: root.profiles;
+                    selected: root.selected;
+                    phase: root.live-phase;
+                    select(i) => { root.select(i); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    AddButton { label: "Profil ekle"; clicked => { root.add-profile(); } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TrashButton {
+                        label: "Profili sil";
+                        enabled: !root.profiles[root.selected].live;
+                        clicked => { root.delete-profile(); }
+                    }
+                }
+            }
 
             HorizontalLayout {
                 spacing: 10px;
@@ -241,9 +351,16 @@ export component AppWindow inherits Window {
                         overflow: elide;
                         accessible-role: text;
                     }
-                    Text { text: root.subline; color: Theme.muted; font-size: 13px; overflow: elide; }
+                    if root.wide || root.live-elsewhere != "": Text {
+                        text: root.live-elsewhere == "" ? root.profile-name
+                            : root.wide ? "\{root.profile-name} (şu an \{root.live-elsewhere} bağlı)"
+                            : "Şu an \{root.live-elsewhere} bağlı";
+                        color: Theme.muted;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
                 }
-                VerticalLayout {
+                if root.wide: VerticalLayout {
                     alignment: center;
                     TrashButton {
                         label: "Profili sil";
@@ -251,7 +368,7 @@ export component AppWindow inherits Window {
                         clicked => { root.delete-profile(); }
                     }
                 }
-                VerticalLayout {
+                if root.wide: VerticalLayout {
                     alignment: center;
                     Button {
                         min-width: 148px;
@@ -277,9 +394,10 @@ export component AppWindow inherits Window {
 
             HorizontalLayout {
                 spacing: 22px;
-                alignment: start;
                 Tab { label: "Durum"; selected: root.tab == 0; clicked => { root.tab = 0; } }
                 Tab { label: "Günlük"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+                Rectangle { horizontal-stretch: 1; }
+                ViewButton { wide: root.wide; clicked => { root.toggle-view(); } }
             }
 
             if root.tab == 0: VerticalLayout {
@@ -365,17 +483,19 @@ export component AppWindow inherits Window {
                 }
 
                 grid := Rectangle {
-                    height: ceil(root.stats.length / 3) * 50px;
+                    private property <int> columns: root.wide ? 3 : 2;
+                    private property <length> column: self.width / columns;
+                    height: ceil(root.stats.length / columns) * 50px;
                     vertical-stretch: 0;
                     for s[i] in root.stats: VerticalLayout {
-                        x: mod(i, 3) * grid.width / 3;
-                        y: floor(i / 3) * 50px;
-                        width: grid.width / 3 - 12px;
+                        x: mod(i, grid.columns) * grid.column;
+                        y: floor(i / grid.columns) * 50px;
+                        width: grid.column - 8px;
                         height: 44px;
                         spacing: 2px;
                         alignment: start;
                         Text { text: s.label; color: Theme.muted; font-size: 12px; }
-                        Text { text: s.value; color: Theme.ink; font-size: 15px; font-weight: 500; overflow: elide; }
+                        Text { text: s.value; color: Theme.ink; font-size: root.wide ? 15px : 14px; font-weight: 500; overflow: elide; }
                     }
                 }
             }
@@ -417,6 +537,14 @@ export component AppWindow inherits Window {
                         Button { label: "Günlüğü kopyala"; clicked => { log.select-all(); log.copy(); log.clear-selection(); } }
                     }
                 }
+            }
+
+            if !root.wide: Button {
+                height: 48px;
+                label: root.main-action;
+                enabled: root.main-enabled;
+                kind: root.phase == Phase.idle || root.phase == Phase.failed ? ButtonKind.primary : ButtonKind.quiet;
+                clicked => { root.main-clicked(); }
             }
         }
     }

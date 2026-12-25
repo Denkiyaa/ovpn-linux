@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ksni::blocking::Handle;
-use slint::{ComponentHandle, Model as _, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, LogicalSize, Model as _, SharedString, Timer, TimerMode, VecModel};
 
 use crate::format;
 use crate::link::{HISTORY, Link, Phase, STEPS};
@@ -23,6 +23,9 @@ use crate::tray::{self, Action, Tray};
 use crate::ui::{self, AppWindow, Dialog, ProfileItem, StatItem, StepItem};
 use crate::{instance, paths};
 
+/// Pencerenin iki görünümdeki boyutu (genişlik, yükseklik)
+const TALL: (f32, f32) = (380.0, 640.0);
+const WIDE: (f32, f32) = (800.0, 560.0);
 /// Günlük sekmesinde gösterilen en fazla satır
 const SHOWN_LOG: usize = 400;
 
@@ -115,6 +118,9 @@ pub fn run(listener: UnixListener, hidden: bool) -> Result<(), slint::PlatformEr
     app.model.borrow_mut().selected = fs::read_to_string(paths::last_profile_file()).ok().map(PathBuf::from);
     app.reload_profiles();
     app.attach();
+    if paths::wide_view_file().exists() {
+        app.resize(WIDE);
+    }
     app.refresh();
 
     instance::serve(listener, || on_app(|app| app.show()));
@@ -143,6 +149,7 @@ impl App {
         on!(on_add_profile, |app| app.pick_files());
         on!(on_delete_profile, |app| app.ask_delete());
         on!(on_main_clicked, |app| app.main_action());
+        on!(on_toggle_view, |app| app.toggle_view());
         on!(on_login, |app, user, password| app.login(&user, &password));
         on!(on_dialog_accepted, |app| app.accept_dialog());
         on!(on_dialog_cancelled, |app| app.cancel_dialog());
@@ -187,6 +194,26 @@ impl App {
             eprintln!("ovpn-tray: pencere açılamadı: {e}");
         }
         self.refresh();
+    }
+
+    fn resize(&self, (width, height): (f32, f32)) {
+        self.ui.window().set_size(LogicalSize::new(width, height));
+    }
+
+    /// Dikey ve geniş görünüm arasında geçer, seçimi hatırlar.
+    fn toggle_view(&self) {
+        let file = paths::wide_view_file();
+        self.ui.window().set_maximized(false);
+        if self.ui.get_wide() {
+            let _ = fs::remove_file(&file);
+            self.resize(TALL);
+        } else {
+            if let Some(dir) = file.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::write(&file, "");
+            self.resize(WIDE);
+        }
     }
 
     fn tray_action(self: &Rc<Self>, action: Action) {
@@ -574,10 +601,8 @@ impl App {
         let link = if own { &m.link } else { &idle };
         ui.set_phase(link.phase.into());
         ui.set_headline(headline(link).into());
-        ui.set_subline(match m.live().filter(|_| !own) {
-            Some(other) => format!("{} (şu an {} bağlı)", profile.name, other.name).into(),
-            None => profile.name.as_str().into(),
-        });
+        ui.set_profile_name(profile.name.as_str().into());
+        ui.set_live_elsewhere(m.live().filter(|_| !own).map(|p| p.name.as_str().into()).unwrap_or_default());
         ui.set_problem(link.problem.clone().or_else(|| m.notice.clone()).unwrap_or_default().into());
         ui.set_main_action(
             match link.phase {

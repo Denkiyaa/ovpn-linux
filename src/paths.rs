@@ -27,6 +27,11 @@ pub fn last_profile_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/last-profile")
 }
 
+/// Varsa pencere geniş görünümde açılır, yoksa dikey.
+pub fn wide_view_file() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/wide-view")
+}
+
 /// Soketlerin ve çalışan bağlantı kaydının durduğu, yalnızca kullanıcıya açık
 /// geçici dizin.
 pub fn runtime_dir() -> PathBuf {

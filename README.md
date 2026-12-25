@@ -2,7 +2,7 @@
 
 Linux için, sistem tepsisinde çalışan bir OpenVPN arayüzü. Rust ve [Slint](https://slint.dev) ile yazıldı.
 
-<img src="docs/bagli.png" width="640" alt="Bağlı durum: canlı trafik grafiği, süre, VPN adresi ve toplamlar">
+<img src="docs/bagli.png" width="270" alt="Bağlı durum: canlı trafik grafiği, süre, VPN adresi ve toplamlar"> <img src="docs/adimlar.png" width="270" alt="Bağlanma adımları"> <img src="docs/acik-tema.png" width="270" alt="Açık tema">
 
 ## Özellikler
 
@@ -12,9 +12,10 @@ Linux için, sistem tepsisinde çalışan bir OpenVPN arayüzü. Rust ve [Slint]
 - Hatalar anlaşılır bir cümleyle söylenir, ham günlük bir sekme ötede ve kopyalanabilir
 - Kullanıcı adı ve parola ya da anahtar parolası gerekiyorsa pencerede sorar, diske yazmaz
 - Uygulama çökse bile VPN açık kalır; yeniden açılınca bağlantıyı devralır
+- Dar ve dikey açılır, bir düğmeyle geniş görünüme geçer ve seçimini hatırlar
 - Açık ve koyu temaya uyar, bellekte yaklaşık 25 MB yer kaplar
 
-<img src="docs/adimlar.png" width="400" alt="Bağlanma adımları"> <img src="docs/acik-tema.png" width="400" alt="Açık tema">
+<img src="docs/genis.png" width="640" alt="Geniş görünüm: profiller solda, durum sağda">
 
 ## Kurulum
 
