@@ -6,10 +6,12 @@
 //! - [`link`]: bağlantının durum makinesi (saf mantık, G/Ç yok)
 //! - [`session`]: openvpn sürecini başlatır ve yönetim soketiyle konuşur
 //! - [`tray`]: sistem tepsisi simgesi ve menüsü
+//! - [`editor`]: profili metin düzenleyicisinde açar
 //! - [`i18n`]: arayüz dili ve iki dilli metinler
 //! - [`app`]: hepsini arayüze bağlar
 
 pub mod app;
+pub mod editor;
 pub mod format;
 pub mod i18n;
 pub mod instance;
