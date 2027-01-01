@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Phase } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Pressable, Button, ButtonKind, TrashButton, EditButton, AddButton, ViewButton, Tab, Field } from "widgets.slint";
+import { Pressable, Button, ButtonKind, TrashButton, EditButton, AddButton, ViewButton, OptionsButton, Tab, Field } from "widgets.slint";
 
 export { Phase, Theme, Strings }
 
@@ -120,78 +120,6 @@ component ProfileSelect inherits Pressable {
     }
 }
 
-// Dil seçici: düğmede kısa kod, açılan listede dillerin kendi adı
-component LanguageSelect inherits Pressable {
-    callback select(int);
-
-    accessible-role: combobox;
-    accessible-value: Strings.names[Strings.language];
-    label: Strings.language-label;
-    width: 58px;
-    height: 34px;
-    clicked => { popup.show(); }
-    stepped(by) => {
-        if (Strings.language + by >= 0 && Strings.language + by < Strings.names.length) { select(Strings.language + by); }
-    }
-
-    Rectangle {
-        border-radius: root.radius;
-        background: root.hovered ? Theme.raised : transparent;
-        HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            Text {
-                text: Strings.codes[Strings.language];
-                color: root.hovered ? Theme.ink : Theme.muted;
-                font-size: 13px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            VerticalLayout {
-                alignment: center;
-                Path {
-                    width: 10px; height: 10px;
-                    viewbox-width: 12; viewbox-height: 12;
-                    stroke: Theme.muted; stroke-width: 1.6px;
-                    commands: "M 2 4 L 6 8 L 10 4";
-                }
-            }
-        }
-    }
-    popup := PopupWindow {
-        x: root.width - self.width;
-        y: root.height + 4px;
-        width: 140px;
-        height: Strings.names.length * 38px + 10px;
-        Rectangle {
-            border-radius: 12px;
-            background: Theme.panel;
-            border-width: 1px;
-            border-color: Theme.line;
-            VerticalLayout {
-                padding: 5px;
-                spacing: 2px;
-                for name[i] in Strings.names: Rectangle {
-                    border-radius: 8px;
-                    background: i == Strings.language ? Theme.raised : option.has-hover ? Theme.hover : transparent;
-                    accessible-role: list-item;
-                    accessible-label: name;
-                    accessible-item-selected: i == Strings.language;
-                    accessible-action-default => { root.select(i); popup.close(); }
-                    option := TouchArea { clicked => { root.select(i); popup.close(); } }
-                    Text {
-                        x: 12px;
-                        text: name;
-                        color: Theme.ink;
-                        font-weight: i == Strings.language ? 600 : 400;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-        }
-    }
-}
-
 component StepRow inherits HorizontalLayout {
     in property <StepItem> item;
     in property <bool> first;
@@ -288,6 +216,7 @@ export component AppWindow inherits Window {
     in property <string> problem;
     in property <string> main-action;
     in property <bool> main-enabled: true;
+    in property <bool> auto-connect;
     in property <[StepItem]> steps;
     in property <[StatItem]> stats;
     in property <string> down-rate;
@@ -312,6 +241,7 @@ export component AppWindow inherits Window {
     callback delete-profile;
     callback main-clicked;
     callback toggle-view;
+    callback toggle-auto-connect;
     callback select-language(int);
     callback login(string, string);
     callback dialog-accepted;
@@ -382,7 +312,12 @@ export component AppWindow inherits Window {
             }
             HorizontalLayout {
                 alignment: center;
-                LanguageSelect { select(i) => { root.select-language(i); } }
+                OptionsButton {
+                    centered: true;
+                    auto-connect: root.auto-connect;
+                    select-language(i) => { root.select-language(i); }
+                    toggle-auto-connect => { root.toggle-auto-connect(); }
+                }
             }
             if root.problem != "": Text {
                 text: root.problem; color: Theme.danger; wrap: word-wrap; horizontal-alignment: center;
@@ -484,8 +419,15 @@ export component AppWindow inherits Window {
                 Tab { label: Strings.status; selected: root.tab == 0; clicked => { root.tab = 0; } }
                 Tab { label: Strings.log; selected: root.tab == 1; clicked => { root.tab = 1; } }
                 Rectangle { horizontal-stretch: 1; }
-                LanguageSelect { select(i) => { root.select-language(i); } }
-                ViewButton { wide: root.wide; clicked => { root.toggle-view(); } }
+                HorizontalLayout {
+                    spacing: 4px;
+                    ViewButton { wide: root.wide; clicked => { root.toggle-view(); } }
+                    OptionsButton {
+                        auto-connect: root.auto-connect;
+                        select-language(i) => { root.select-language(i); }
+                        toggle-auto-connect => { root.toggle-auto-connect(); }
+                    }
+                }
             }
 
             if root.tab == 0: VerticalLayout {

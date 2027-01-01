@@ -112,6 +112,40 @@ export component ViewButton inherits IconButton {
     glyph: wide ? "M 5 2.5 H 13 V 15.5 H 5 Z M 7.5 12.5 H 10.5" : "M 2 4 H 16 V 14 H 2 Z M 7 4 V 14";
 }
 
+export component CheckBox inherits Pressable {
+    in property <bool> checked;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    height: 24px;
+    radius: 6px;
+    HorizontalLayout {
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px; height: 18px;
+                border-radius: 5px;
+                background: root.checked ? Theme.accent : Theme.panel;
+                border-width: root.checked ? 0px : 1px;
+                border-color: root.hovered ? Theme.muted : Theme.line;
+                if root.checked: Path {
+                    width: 10px; height: 10px;
+                    viewbox-width: 10; viewbox-height: 10;
+                    stroke: Theme.on-accent; stroke-width: 2px;
+                    commands: "M 1 5.2 L 4 8 L 9 2.2";
+                }
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 13px;
+            color: root.checked || root.hovered ? Theme.ink : Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component Tab inherits Pressable {
     in property <bool> selected;
     accessible-role: tab;
@@ -162,6 +196,117 @@ export component Field inherits VerticalLayout {
             accessible-role: text-input;
             accessible-label: root.label;
             accepted => { root.accepted(); }
+        }
+    }
+}
+
+component LanguageSelect inherits Pressable {
+    callback select(int);
+
+    accessible-role: combobox;
+    accessible-value: Strings.names[Strings.language];
+    label: Strings.language-label;
+    height: 36px;
+    clicked => { list.show(); }
+    stepped(by) => {
+        if (Strings.language + by >= 0 && Strings.language + by < Strings.names.length) { select(Strings.language + by); }
+    }
+
+    Rectangle {
+        border-radius: root.radius;
+        background: root.hovered ? Theme.raised : Theme.bg;
+        border-width: 1px;
+        border-color: Theme.line;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            Text {
+                text: Strings.names[Strings.language];
+                color: Theme.ink;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                Path {
+                    width: 12px; height: 12px;
+                    viewbox-width: 12; viewbox-height: 12;
+                    stroke: Theme.muted; stroke-width: 1.6px;
+                    commands: "M 2 4 L 6 8 L 10 4";
+                }
+            }
+        }
+    }
+    list := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        height: Strings.names.length * 34px + 10px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 5px;
+                for name[i] in Strings.names: Rectangle {
+                    border-radius: 7px;
+                    background: i == Strings.language ? Theme.raised : option.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: name;
+                    accessible-item-selected: i == Strings.language;
+                    accessible-action-default => { root.select(i); list.close(); }
+                    option := TouchArea { clicked => { root.select(i); list.close(); } }
+                    Text {
+                        x: 8px;
+                        text: name;
+                        color: Theme.ink;
+                        font-size: 13px;
+                        font-weight: i == Strings.language ? 600 : 400;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Dil ve açılış ayarları
+export component OptionsButton inherits IconButton {
+    in property <bool> auto-connect;
+    // Menü düğmenin sağına değil ortasına hizalansın
+    in property <bool> centered;
+    callback select-language(int);
+    callback toggle-auto-connect;
+
+    label: Strings.options;
+    height: 34px;
+    glyph: "M 2 5 H 9 M 13 5 H 16 M 11 3 A 2 2 0 1 1 10.99 3 Z M 2 13 H 5 M 9 13 H 16 M 7 11 A 2 2 0 1 1 6.99 11 Z";
+    clicked => { popup.show(); }
+
+    popup := PopupWindow {
+        x: root.centered ? (root.width - self.width) / 2 : root.width - self.width;
+        y: root.height + 4px;
+        width: 250px;
+        height: 142px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text { text: Strings.language-label; color: Theme.muted; font-size: 12px; }
+                LanguageSelect { select(i) => { root.select-language(i); } }
+                Rectangle { height: 4px; }
+                CheckBox {
+                    label: Strings.auto-connect;
+                    checked: root.auto-connect;
+                    clicked => { root.toggle-auto-connect(); }
+                }
+            }
         }
     }
 }

@@ -120,6 +120,7 @@ pub fn run(listener: UnixListener, hidden: bool, lang: Lang) -> Result<(), slint
         activation: RefCell::default(),
     });
     app.ui.global::<Strings>().set_language(lang.index());
+    app.ui.set_auto_connect(paths::auto_connect_file().exists());
     app.wire();
     APP.with(|a| a.set(app.clone()).ok());
 
@@ -135,6 +136,9 @@ pub fn run(listener: UnixListener, hidden: bool, lang: Lang) -> Result<(), slint
     // Tepsi yoksa gizli başlamak uygulamayı ulaşılamaz yapardı
     if !hidden || app.tray.is_none() {
         app.show();
+    }
+    if app.ui.get_auto_connect() {
+        app.connect_on_launch();
     }
     slint::run_event_loop_until_quit()
 }
@@ -160,6 +164,7 @@ impl App {
         on!(on_main_clicked, |app| app.main_action());
         on!(on_toggle_view, |app| app.toggle_view());
         on!(on_select_language, |app, index| app.set_language(index));
+        on!(on_toggle_auto_connect, |app| app.toggle_auto_connect());
         on!(on_login, |app, user, password| app.login(&user, &password));
         on!(on_dialog_accepted, |app| app.accept_dialog());
         on!(on_dialog_cancelled, |app| app.cancel_dialog());
@@ -245,6 +250,20 @@ impl App {
             let _ = fs::write(&file, "");
             self.resize(WIDE);
         }
+    }
+
+    fn toggle_auto_connect(&self) {
+        let file = paths::auto_connect_file();
+        let result = if self.ui.get_auto_connect() {
+            fs::remove_file(&file)
+        } else {
+            file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&file, ""))
+        };
+        if let Err(e) = result {
+            self.model.borrow_mut().notice = Some(text!("Ayar kaydedilemedi: {e}", "Could not save the setting: {e}"));
+            self.refresh();
+        }
+        self.ui.set_auto_connect(file.exists());
     }
 
     /// Dili hemen değiştirir ve sonraki açılış için saklar.
@@ -454,6 +473,17 @@ impl App {
             .get(lang),
             lang.pick("Kapat ve bağlan", "Close and connect"),
         );
+    }
+
+    /// Devralınmış bir tünel varsa ona dokunmaz.
+    fn connect_on_launch(self: &Rc<Self>) {
+        let path = {
+            let m = self.model.borrow();
+            m.selected().filter(|_| m.session.is_none()).map(|p| p.path.clone())
+        };
+        if let Some(path) = path {
+            self.connect(path);
+        }
     }
 
     fn begin(&self, path: &Path) {
