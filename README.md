@@ -13,6 +13,7 @@ Linux için, sistem tepsisinde çalışan bir OpenVPN arayüzü. Rust ve [Slint]
 - Kullanıcı adı ve parola ya da anahtar parolası gerekiyorsa pencerede sorar, diske yazmaz
 - Uygulama çökse bile VPN açık kalır; yeniden açılınca bağlantıyı devralır
 - Dar ve dikey açılır, bir düğmeyle geniş görünüme geçer ve seçimini hatırlar
+- Türkçe ve İngilizce; dil pencereden değiştirilir, seçilmediyse sistem dilini izler
 - Açık ve koyu temaya uyar, bellekte yaklaşık 25 MB yer kaplar
 
 <img src="docs/genis.png" width="640" alt="Geniş görünüm: profiller solda, durum sağda">
@@ -61,6 +62,7 @@ Uygulama OpenVPN'i arka planda başlatır ve durumunu [yönetim arayüzünden](h
 | `src/link.rs` | Bağlantının durum makinesi |
 | `src/session.rs` | OpenVPN sürecini başlatır ve onunla konuşur |
 | `src/tray.rs` | Tepsi simgesi ve menüsü |
+| `src/i18n.rs` | Arayüz dili ve iki dilli metinler |
 | `src/app.rs` | Hepsini arayüze bağlar |
 | `ui/` | Slint arayüzü |
 

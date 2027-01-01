@@ -6,6 +6,7 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{MenuItem, StandardItem};
 use resvg::{tiny_skia, usvg};
 
+use crate::i18n::Lang;
 use crate::link::Phase;
 
 #[derive(Debug, Clone)]
@@ -19,6 +20,7 @@ pub enum Action {
 
 #[derive(Default, Clone, PartialEq)]
 pub struct View {
+    pub lang: Lang,
     pub phase: Phase,
     pub status: String,
     /// Bağlı ya da bağlanan profil
@@ -34,10 +36,13 @@ pub struct Tray {
 /// İkinci değer, tıklamayla gelen Wayland etkinleştirme jetonu: pencerenin öne gelmesine izin verir.
 type Act = dyn Fn(Action, Option<String>) + Send;
 
-pub fn spawn(act: impl Fn(Action, Option<String>) + Send + 'static) -> Option<Handle<Tray>> {
-    Tray { view: View::default(), act: Box::new(act) }
+pub fn spawn(lang: Lang, act: impl Fn(Action, Option<String>) + Send + 'static) -> Option<Handle<Tray>> {
+    Tray { view: View { lang, ..Default::default() }, act: Box::new(act) }
         .spawn()
-        .inspect_err(|e| eprintln!("ovpn-tray: sistem tepsisi kullanılamıyor: {e}"))
+        .inspect_err(|e| {
+            let what = lang.pick("sistem tepsisi kullanılamıyor", "the system tray is unavailable");
+            eprintln!("ovpn-tray: {what}: {e}");
+        })
         .ok()
 }
 
@@ -99,6 +104,7 @@ impl ksni::Tray for Tray {
         (self.act)(Action::ToggleWindow, token);
     }
     fn menu(&self) -> Vec<MenuItem<Self>> {
+        let lang = self.view.lang;
         let item = |label: String, action: Action| -> MenuItem<Self> {
             StandardItem {
                 // tek "_" menülerde kısayol harfi sayılır ve görünmez
@@ -114,16 +120,16 @@ impl ksni::Tray for Tray {
         ];
         for (path, name) in &self.view.profiles {
             menu.push(if self.view.active.as_ref() == Some(path) {
-                item(format!("Bağlantıyı kes: {name}"), Action::Disconnect)
+                item(format!("{}: {name}", lang.pick("Bağlantıyı kes", "Disconnect")), Action::Disconnect)
             } else {
-                item(format!("Bağlan: {name}"), Action::Connect(path.clone()))
+                item(format!("{}: {name}", lang.pick("Bağlan", "Connect")), Action::Connect(path.clone()))
             });
         }
         if !self.view.profiles.is_empty() {
             menu.push(MenuItem::Separator);
         }
-        menu.push(item("Pencereyi göster".into(), Action::ShowWindow));
-        menu.push(item("Çıkış".into(), Action::Quit));
+        menu.push(item(lang.pick("Pencereyi göster", "Show window").into(), Action::ShowWindow));
+        menu.push(item(lang.pick("Çıkış", "Quit").into(), Action::Quit));
         menu
     }
 }

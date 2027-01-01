@@ -1,0 +1,44 @@
+// Pencerenin sabit metinleri, iki dilde
+export global Strings {
+    // src/i18n.rs içindeki Lang::ALL ile aynı sırada
+    out property <[string]> names: ["Türkçe", "English"];
+    out property <[string]> codes: ["TR", "EN"];
+    in property <int> language: 0;
+    private property <bool> en: language == 1;
+
+    out property <string> language-label: en ? "Language" : "Dil";
+    out property <string> profile: en ? "Profile" : "Profil";
+    out property <string> profiles: en ? "Profiles" : "Profiller";
+    out property <string> add-profile: en ? "Add profile" : "Profil ekle";
+    out property <string> delete-profile: en ? "Delete profile" : "Profili sil";
+    out property <string> no-profiles: en ? "No profiles yet" : "Henüz profil yok";
+    out property <string> no-profiles-hint: en
+        ? "Add the .ovpn file from your VPN provider, then connect from here with one click."
+        : "VPN sağlayıcından aldığın .ovpn dosyasını ekleyince buradan tek tıkla bağlanırsın.";
+
+    out property <string> status: en ? "Status" : "Durum";
+    out property <string> log: en ? "Log" : "Günlük";
+    out property <string> tall-view: en ? "Compact view" : "Dikey görünüm";
+    out property <string> wide-view: en ? "Wide view" : "Geniş görünüm";
+
+    out property <string> download: en ? "Download" : "İndirme";
+    out property <string> upload: en ? "Upload" : "Yükleme";
+    out property <string> closing-tunnel: en ? "Closing the tunnel" : "Tünel kapatılıyor";
+    out property <string> see-log: en ? "See the Log tab for details." : "Ayrıntılar için Günlük sekmesine bak.";
+    out property <string> no-traffic: en ? "Traffic shows up here once you connect." : "Bağlanınca trafik burada görünür.";
+
+    out property <string> empty-log: en ? "OpenVPN's output shows up here once you connect." : "Bağlanınca OpenVPN'in yazdıkları burada görünür.";
+    out property <string> connection-log: en ? "Connection log" : "Bağlantı günlüğü";
+    out property <string> copy-log: en ? "Copy log" : "Günlüğü kopyala";
+
+    out property <string> username: en ? "Username" : "Kullanıcı adı";
+    out property <string> password: en ? "Password" : "Parola";
+    out property <string> cancel: en ? "Cancel" : "Vazgeç";
+
+    public pure function connected-now(name: string) -> string {
+        en ? "\{name} is connected now" : "Şu an \{name} bağlı"
+    }
+    public pure function other-connected(selected: string, live: string) -> string {
+        en ? "\{selected} (\{live} is connected now)" : "\{selected} (şu an \{live} bağlı)"
+    }
+}

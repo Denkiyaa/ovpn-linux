@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
 
 export enum ButtonKind { primary, quiet, danger }
 
@@ -102,7 +103,7 @@ export component AddButton inherits IconButton {
 // Dikey ve geniş görünüm arasında geçer; simge geçilecek görünümü gösterir
 export component ViewButton inherits IconButton {
     in property <bool> wide;
-    label: wide ? "Dikey görünüm" : "Geniş görünüm";
+    label: wide ? Strings.tall-view : Strings.wide-view;
     height: 34px;
     glyph: wide ? "M 5 2.5 H 13 V 15.5 H 5 Z M 7.5 12.5 H 10.5" : "M 2 4 H 16 V 14 H 2 Z M 7 4 V 14";
 }

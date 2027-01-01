@@ -16,12 +16,13 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, LogicalSize, Model as _, SharedString, Timer, TimerMode, VecModel};
 
 use crate::format;
+use crate::i18n::{Lang, Text, text};
 use crate::link::{HISTORY, Link, Phase, STEPS};
 use crate::mgmt::Msg;
 use crate::profile::{self, Profile};
 use crate::session::{self, Event, Foreign, Session};
 use crate::tray::{self, Action, Tray};
-use crate::ui::{self, AppWindow, Dialog, ProfileItem, StatItem, StepItem};
+use crate::ui::{self, AppWindow, Dialog, ProfileItem, StatItem, StepItem, Strings};
 use crate::{instance, paths};
 
 /// Pencerenin iki görünümdeki boyutu (genişlik, yükseklik)
@@ -59,7 +60,7 @@ struct Model {
     /// Şu anki bağlantı kapanınca bağlanılacak profil
     next: Option<PathBuf>,
     pending: Option<Pending>,
-    notice: Option<String>,
+    notice: Option<Text>,
     /// Açılışta bulunan bağlantı "yeni bağlandı" diye duyurulmasın
     quiet: bool,
     quitting: bool,
@@ -88,6 +89,7 @@ pub struct App {
     ui: AppWindow,
     tray: Option<Handle<Tray>>,
     model: RefCell<Model>,
+    lang: Cell<Lang>,
     profile_rows: Rc<VecModel<ProfileItem>>,
     step_rows: Rc<VecModel<StepItem>>,
     stat_rows: Rc<VecModel<StatItem>>,
@@ -99,14 +101,15 @@ pub struct App {
     activation: RefCell<Option<String>>,
 }
 
-pub fn run(listener: UnixListener, hidden: bool) -> Result<(), slint::PlatformError> {
+pub fn run(listener: UnixListener, hidden: bool, lang: Lang) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     let _ = slint::set_xdg_app_id("ovpn-tray");
-    let tray = tray::spawn(|action, token| on_app(move |app| app.tray_action(action, token)));
+    let tray = tray::spawn(lang, |action, token| on_app(move |app| app.tray_action(action, token)));
     let app = Rc::new(App {
         ui,
         tray,
         model: RefCell::default(),
+        lang: Cell::new(lang),
         profile_rows: Rc::default(),
         step_rows: Rc::default(),
         stat_rows: Rc::default(),
@@ -116,6 +119,7 @@ pub fn run(listener: UnixListener, hidden: bool) -> Result<(), slint::PlatformEr
         ticker: Timer::default(),
         activation: RefCell::default(),
     });
+    app.ui.global::<Strings>().set_language(lang.index());
     app.wire();
     APP.with(|a| a.set(app.clone()).ok());
 
@@ -154,6 +158,7 @@ impl App {
         on!(on_delete_profile, |app| app.ask_delete());
         on!(on_main_clicked, |app| app.main_action());
         on!(on_toggle_view, |app| app.toggle_view());
+        on!(on_select_language, |app, index| app.set_language(index));
         on!(on_login, |app, user, password| app.login(&user, &password));
         on!(on_dialog_accepted, |app| app.accept_dialog());
         on!(on_dialog_cancelled, |app| app.cancel_dialog());
@@ -200,7 +205,7 @@ impl App {
             unsafe { std::env::set_var("XDG_ACTIVATION_TOKEN", token) };
         }
         if let Err(e) = self.ui.show() {
-            eprintln!("ovpn-tray: pencere açılamadı: {e}");
+            eprintln!("ovpn-tray: {}: {e}", self.lang.get().pick("pencere açılamadı", "could not open the window"));
         }
         self.refresh();
     }
@@ -228,6 +233,18 @@ impl App {
             let _ = fs::write(&file, "");
             self.resize(WIDE);
         }
+    }
+
+    /// Dili hemen değiştirir ve sonraki açılış için saklar.
+    fn set_language(&self, index: i32) {
+        let Some(lang) = Lang::ALL.into_iter().find(|l| l.index() == index) else { return };
+        self.lang.set(lang);
+        self.ui.global::<Strings>().set_language(index);
+        if let Err(e) = lang.save() {
+            self.model.borrow_mut().notice =
+                Some(text!("Dil seçimi kaydedilemedi: {e}", "Could not save the language choice: {e}"));
+        }
+        self.refresh();
     }
 
     fn tray_action(self: &Rc<Self>, action: Action, token: Option<String>) {
@@ -295,11 +312,12 @@ impl App {
     }
 
     fn pick_files(&self) {
-        thread::spawn(|| {
+        let lang = self.lang.get();
+        thread::spawn(move || {
             let files = rfd::FileDialog::new()
-                .set_title("OpenVPN profili seç")
-                .add_filter("OpenVPN profili", &["ovpn", "conf"])
-                .add_filter("Tüm dosyalar", &["*"])
+                .set_title(lang.pick("OpenVPN profili seç", "Choose an OpenVPN profile"))
+                .add_filter(lang.pick("OpenVPN profili", "OpenVPN profile"), &["ovpn", "conf"])
+                .add_filter(lang.pick("Tüm dosyalar", "All files"), &["*"])
                 .pick_files()
                 .unwrap_or_default();
             on_app(move |app| app.import(&files));
@@ -307,15 +325,16 @@ impl App {
     }
 
     fn import(&self, files: &[PathBuf]) {
-        let mut notes = Vec::new();
+        let mut notes: Vec<Text> = Vec::new();
         let mut added = None;
         for file in files {
             match profile::import(file, &paths::profiles_dir()) {
                 Ok(done) => {
                     if !done.ignored.is_empty() {
-                        notes.push(format!(
-                            "Güvenlik için profildeki şu ayarlar kullanılmayacak: {}.",
-                            done.ignored.join(", ")
+                        let ignored = done.ignored.join(", ");
+                        notes.push(text!(
+                            "Güvenlik için profildeki şu ayarlar kullanılmayacak: {ignored}.",
+                            "For security, these settings in the profile will not be used: {ignored}.",
                         ));
                     }
                     added = Some(done.path);
@@ -327,7 +346,10 @@ impl App {
             self.set_selected(path);
         }
         self.reload_profiles();
-        self.model.borrow_mut().notice = (!notes.is_empty()).then(|| notes.join("\n"));
+        self.model.borrow_mut().notice = notes.into_iter().reduce(|a, b| Text {
+            tr: a.tr + "\n" + &b.tr,
+            en: a.en + "\n" + &b.en,
+        });
         self.refresh();
     }
 
@@ -335,18 +357,23 @@ impl App {
         let Some((path, name)) = self.model.borrow().selected().map(|p| (p.path.clone(), p.name.clone())) else {
             return;
         };
+        let lang = self.lang.get();
         self.open_dialog(
             Pending::Delete(path),
-            "Profil silinsin mi?",
-            &format!("“{name}” bu bilgisayardan silinecek. Dosyanın başka bir kopyası yoksa geri alamazsın."),
-            "Sil",
+            lang.pick("Profil silinsin mi?", "Delete this profile?"),
+            text!(
+                "“{name}” bu bilgisayardan silinecek. Dosyanın başka bir kopyası yoksa geri alamazsın.",
+                "“{name}” will be deleted from this computer. You can't undo this unless you have another copy of the file.",
+            )
+            .get(lang),
+            lang.pick("Sil", "Delete"),
         );
     }
 
     fn delete(&self, path: &Path) {
         let result = fs::remove_file(path);
         self.reload_profiles();
-        self.model.borrow_mut().notice = result.err().map(|e| format!("Profil silinemedi: {e}"));
+        self.model.borrow_mut().notice = result.err().map(|e| text!("Profil silinemedi: {e}", "Could not delete the profile: {e}"));
         self.refresh();
     }
 
@@ -379,16 +406,18 @@ impl App {
         if tunnels.is_empty() {
             return self.begin(&path);
         }
-        let names: Vec<_> = tunnels.iter().map(|t| format!("“{}”", t.name)).collect();
+        let names = tunnels.iter().map(|t| format!("“{}”", t.name)).collect::<Vec<_>>().join(", ");
+        let lang = self.lang.get();
         self.show();
         self.open_dialog(
             Pending::CloseForeign { then: path, tunnels },
-            "Başka bir VPN bağlantısı açık",
-            &format!(
-                "{} başka bir uygulamadan bağlı. İki tünel aynı anda çakışır, devam etmek için önce o kapatılacak.",
-                names.join(", ")
-            ),
-            "Kapat ve bağlan",
+            lang.pick("Başka bir VPN bağlantısı açık", "Another VPN connection is open"),
+            text!(
+                "{names} başka bir uygulamadan bağlı. İki tünel aynı anda çakışır, devam etmek için önce o kapatılacak.",
+                "Connected from another app: {names}. Two tunnels at once conflict, so it will be closed before continuing.",
+            )
+            .get(lang),
+            lang.pick("Kapat ve bağlan", "Close and connect"),
         );
     }
 
@@ -473,7 +502,7 @@ impl App {
         }
         let quiet = m.quiet;
         m.quiet &= after != Phase::Connected;
-        let message = (before != after && !quiet).then(|| announcement(&m, before)).flatten();
+        let message = (before != after && !quiet).then(|| announcement(&m, before, self.lang.get())).flatten();
         let login_open = m.session.is_none() && matches!(m.pending, Some(Pending::Login { .. }));
         drop(m);
 
@@ -494,17 +523,25 @@ impl App {
     fn ask_password(&self, realm: String, username: bool, challenge: bool) {
         if challenge {
             self.stop_session();
-            self.model.borrow_mut().link.fail("Bu sunucu ek bir doğrulama kodu istiyor. Bu özellik henüz yok.".into());
+            self.model.borrow_mut().link.fail(text!(
+                "Bu sunucu ek bir doğrulama kodu istiyor. Bu özellik henüz yok.",
+                "This server asks for an extra verification code. That is not supported yet.",
+            ));
             return;
         }
+        let lang = self.lang.get();
         let (title, body) = {
             let m = self.model.borrow();
-            let title = if realm == "Private Key" { "Anahtar parolası gerekli" } else { "Giriş bilgisi gerekli" };
+            let title = if realm == "Private Key" {
+                lang.pick("Anahtar parolası gerekli", "Key password required")
+            } else {
+                lang.pick("Giriş bilgisi gerekli", "Login required")
+            };
             let name = m.link_profile.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-            (title, m.link.problem.clone().unwrap_or_else(|| format!("“{name}” profili için.")))
+            (title, m.link.problem.clone().unwrap_or_else(|| text!("“{name}” profili için.", "For the profile “{name}”.")))
         };
         self.show();
-        self.open_dialog(Pending::Login { realm, username }, title, &body, "Bağlan");
+        self.open_dialog(Pending::Login { realm, username }, title, body.get(lang), lang.pick("Bağlan", "Connect"));
     }
 
     // --- soru pencereleri ---
@@ -586,6 +623,8 @@ impl App {
 
     fn refresh(&self) {
         self.refresh_queued.set(false);
+        let lang = self.lang.get();
+        let shown = |t: Option<&Text>| SharedString::from(t.map_or("", |t| t.get(lang)));
         let m = self.model.borrow();
         self.refresh_tray(&m);
         if !self.ui.window().is_visible() {
@@ -598,7 +637,7 @@ impl App {
             .iter()
             .map(|p| ProfileItem {
                 name: p.name.as_str().into(),
-                detail: p.summary().into(),
+                detail: p.summary(lang).into(),
                 live: live == Some(p.path.as_path()),
             })
             .collect();
@@ -607,7 +646,7 @@ impl App {
         ui.set_selected(selected.map_or(-1, |i| i as i32));
         ui.set_live_phase(m.link.phase.into());
         let Some(profile) = m.selected() else {
-            ui.set_problem(m.notice.clone().unwrap_or_default().into());
+            ui.set_problem(shown(m.notice.as_ref()));
             return;
         };
 
@@ -615,29 +654,29 @@ impl App {
         let idle = Link::default();
         let link = if own { &m.link } else { &idle };
         ui.set_phase(link.phase.into());
-        ui.set_headline(headline(link).into());
+        ui.set_headline(headline(link, lang).into());
         ui.set_profile_name(profile.name.as_str().into());
         ui.set_live_elsewhere(m.live().filter(|_| !own).map(|p| p.name.as_str().into()).unwrap_or_default());
-        ui.set_problem(link.problem.clone().or_else(|| m.notice.clone()).unwrap_or_default().into());
+        ui.set_problem(shown(link.problem.as_ref().or(m.notice.as_ref())));
         ui.set_main_action(
             match link.phase {
-                Phase::Idle if m.live().is_some() => "Bu profile geç",
-                Phase::Idle => "Bağlan",
-                Phase::Connecting => "Vazgeç",
-                Phase::Connected | Phase::Reconnecting => "Bağlantıyı kes",
-                Phase::Disconnecting => "Kapatılıyor…",
-                Phase::Failed => "Yeniden dene",
+                Phase::Idle if m.live().is_some() => lang.pick("Bu profile geç", "Switch to this profile"),
+                Phase::Idle => lang.pick("Bağlan", "Connect"),
+                Phase::Connecting => lang.pick("Vazgeç", "Cancel"),
+                Phase::Connected | Phase::Reconnecting => lang.pick("Bağlantıyı kes", "Disconnect"),
+                Phase::Disconnecting => lang.pick("Kapatılıyor…", "Disconnecting…"),
+                Phase::Failed => lang.pick("Yeniden dene", "Try again"),
             }
             .into(),
         );
         ui.set_main_enabled(link.phase != Phase::Disconnecting && m.next.is_none());
-        sync(&self.step_rows, steps(link));
-        sync(&self.stat_rows, stats(link, profile));
+        sync(&self.step_rows, steps(link, lang));
+        sync(&self.stat_rows, stats(link, profile, lang));
 
         let (down, up) = link.rate();
-        ui.set_down_rate(format::rate(down).into());
-        ui.set_up_rate(format::rate(up).into());
-        ui.set_peak(format!("En yüksek {}", format::rate(peak(link))).into());
+        ui.set_down_rate(format::rate(down, lang).into());
+        ui.set_up_rate(format::rate(up, lang).into());
+        ui.set_peak(format!("{} {}", lang.pick("En yüksek", "Peak"), format::rate(peak(link), lang)).into());
         self.chart_revision.set(self.chart_revision.get().wrapping_add(1));
         ui.set_chart_revision(self.chart_revision.get());
 
@@ -649,11 +688,13 @@ impl App {
 
     fn refresh_tray(&self, m: &Model) {
         let Some(handle) = &self.tray else { return };
+        let lang = self.lang.get();
         let status = match m.link_profile.as_ref().filter(|_| m.link.phase != Phase::Idle) {
-            Some(p) => format!("{}: {}", p.name, headline(&m.link)),
-            None => "Bağlı değil".into(),
+            Some(p) => format!("{}: {}", p.name, headline(&m.link, lang)),
+            None => lang.pick("Bağlı değil", "Not connected").into(),
         };
         let view = tray::View {
+            lang,
             phase: m.link.phase,
             status,
             active: m.live().map(|p| p.path.clone()),
@@ -685,64 +726,66 @@ fn sync<T: Clone + PartialEq + 'static>(rows: &VecModel<T>, items: Vec<T>) {
     }
 }
 
-fn headline(link: &Link) -> &'static str {
+fn headline(link: &Link, lang: Lang) -> &'static str {
     match link.phase {
-        Phase::Idle => "Bağlı değil",
-        Phase::Connecting => "Bağlanıyor",
-        Phase::Connected => "Bağlı",
-        Phase::Reconnecting => "Yeniden bağlanıyor",
-        Phase::Disconnecting => "Kapatılıyor",
-        Phase::Failed if link.since.is_some() => "Bağlantı koptu",
-        Phase::Failed => "Bağlanamadı",
+        Phase::Idle => lang.pick("Bağlı değil", "Not connected"),
+        Phase::Connecting => lang.pick("Bağlanıyor", "Connecting"),
+        Phase::Connected => lang.pick("Bağlı", "Connected"),
+        Phase::Reconnecting => lang.pick("Yeniden bağlanıyor", "Reconnecting"),
+        Phase::Disconnecting => lang.pick("Kapatılıyor", "Disconnecting"),
+        Phase::Failed if link.since.is_some() => lang.pick("Bağlantı koptu", "Connection lost"),
+        Phase::Failed => lang.pick("Bağlanamadı", "Couldn't connect"),
     }
 }
 
-fn steps(link: &Link) -> Vec<StepItem> {
+fn steps(link: &Link, lang: Lang) -> Vec<StepItem> {
     STEPS
         .iter()
         .enumerate()
-        .map(|(i, title)| StepItem {
-            title: (*title).into(),
-            time: link.step_secs[i].filter(|_| i < link.step).map(format::step_time).unwrap_or_default().into(),
+        .map(|(i, &(tr, en))| StepItem {
+            title: lang.pick(tr, en).into(),
+            time: link.step_secs[i].filter(|_| i < link.step).map(|s| format::step_time(s, lang)).unwrap_or_default().into(),
             done: i < link.step,
             active: i == link.step,
         })
         .collect()
 }
 
-fn stats(link: &Link, profile: &Profile) -> Vec<StatItem> {
+fn stats(link: &Link, profile: &Profile, lang: Lang) -> Vec<StatItem> {
     let item = |label: &str, value: String| StatItem {
         label: label.into(),
         value: if value.is_empty() { "–".into() } else { value.into() },
     };
     let limited = |routes: usize| match routes {
-        0 => "Yalnızca VPN ağı".to_owned(),
-        n => format!("{n} adres aralığı"),
+        0 => lang.pick("Yalnızca VPN ağı", "VPN network only").to_owned(),
+        1 => lang.pick("1 adres aralığı", "1 address range").to_owned(),
+        n => format!("{n} {}", lang.pick("adres aralığı", "address ranges")),
     };
+    let all_traffic = || lang.pick("Tüm trafik", "All traffic").to_owned();
     if link.phase != Phase::Connected {
         return vec![
-            item("Sunucu", profile.remote.host.clone()),
-            item("Bağlantı", format!("{}, port {}", profile.remote.proto, profile.remote.port)),
+            item(lang.pick("Sunucu", "Server"), profile.remote.host.clone()),
+            item(lang.pick("Bağlantı", "Connection"), format!("{}, port {}", profile.remote.proto, profile.remote.port)),
             item(
-                "Tünelden geçen",
+                lang.pick("Tünelden geçen", "Through the tunnel"),
                 if profile.redirect_gateway {
-                    "Tüm trafik".into()
+                    all_traffic()
                 } else if profile.is_split() {
                     limited(profile.routes)
                 } else {
-                    "Sunucu belirler".into()
+                    lang.pick("Sunucu belirler", "Set by the server").into()
                 },
             ),
         ];
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     vec![
-        item("Süre", link.since.map(|s| format::duration(now.saturating_sub(s))).unwrap_or_default()),
-        item("VPN adresin", link.local_ip.clone()),
-        item("Sunucu", link.server.clone()),
-        item("Tünelden geçen", if link.all_traffic { "Tüm trafik".into() } else { limited(link.routes) }),
-        item("İndirilen", format::bytes(link.rx)),
-        item("Yüklenen", format::bytes(link.tx)),
+        item(lang.pick("Süre", "Duration"), link.since.map(|s| format::duration(now.saturating_sub(s), lang)).unwrap_or_default()),
+        item(lang.pick("VPN adresin", "Your VPN address"), link.local_ip.clone()),
+        item(lang.pick("Sunucu", "Server"), link.server.clone()),
+        item(lang.pick("Tünelden geçen", "Through the tunnel"), if link.all_traffic { all_traffic() } else { limited(link.routes) }),
+        item(lang.pick("İndirilen", "Downloaded"), format::bytes(link.rx, lang)),
+        item(lang.pick("Yüklenen", "Uploaded"), format::bytes(link.tx, lang)),
     ]
 }
 
@@ -778,15 +821,17 @@ fn chart_path(link: &Link, w: f32, h: f32, series: i32, area: bool) -> String {
 }
 
 /// Pencere kapalıyken gösterilecek bildirim.
-fn announcement(m: &Model, before: Phase) -> Option<(String, String)> {
+fn announcement(m: &Model, before: Phase, lang: Lang) -> Option<(String, String)> {
     let name = m.link_profile.as_ref()?.name.clone();
     Some(match m.link.phase {
-        Phase::Connected => (format!("{name} bağlandı"), m.link.local_ip.clone()),
+        Phase::Connected => (lang.pick(format!("{name} bağlandı"), format!("{name} connected")), m.link.local_ip.clone()),
         Phase::Reconnecting if before == Phase::Connected => {
-            (format!("{name} bağlantısı koptu"), "Yeniden bağlanılıyor.".into())
+            let title = lang.pick(format!("{name} bağlantısı koptu"), format!("{name} disconnected"));
+            (title, lang.pick("Yeniden bağlanılıyor.", "Reconnecting.").into())
         }
         Phase::Failed => {
-            (format!("{name}: {}", headline(&m.link).to_lowercase()), m.link.problem.clone().unwrap_or_default())
+            let why = m.link.problem.as_ref().map(|t| t.get(lang).to_owned()).unwrap_or_default();
+            (format!("{name}: {}", headline(&m.link, lang).to_lowercase()), why)
         }
         _ => return None,
     })

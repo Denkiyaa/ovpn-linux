@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::i18n::{Lang, Text, text};
 use crate::link::explain;
 use crate::mgmt::{self, Msg, quote};
 use crate::paths;
@@ -22,7 +23,7 @@ use crate::profile::{Profile, sanitize};
 pub enum Event {
     Msg(Msg),
     /// Süreç hiç başlayamadı
-    LaunchFailed(String),
+    LaunchFailed(Text),
     /// Süreç kapandı
     Ended,
 }
@@ -72,7 +73,12 @@ impl Session {
             let files = Files::new();
             let result = launch(&profile, &files).and_then(|()| {
                 connect(&files.socket, Duration::from_secs(5))
-                    .ok_or_else(|| "OpenVPN başladı ama yönetim soketi açılmadı.".to_owned())
+                    .ok_or_else(|| {
+                    text!(
+                        "OpenVPN başladı ama yönetim soketi açılmadı.",
+                        "OpenVPN started, but its management socket did not open.",
+                    )
+                })
             });
             match result {
                 Ok(stream) => converse(stream, &state, &sink),
@@ -176,21 +182,28 @@ fn converse(stream: UnixStream, shared: &Mutex<Shared>, sink: &impl Fn(Event)) {
     }
 }
 
-fn launch(profile: &Profile, files: &Files) -> Result<(), String> {
-    let openvpn = openvpn_path().ok_or("OpenVPN kurulu değil. Kurmak için: sudo pacman -S openvpn")?;
-    let raw = fs::read(&profile.path).map_err(|e| format!("Profil okunamadı: {e}"))?;
+fn launch(profile: &Profile, files: &Files) -> Result<(), Text> {
+    let openvpn = openvpn_path().ok_or_else(|| {
+        text!(
+            "OpenVPN kurulu değil. Kurmak için: sudo pacman -S openvpn",
+            "OpenVPN is not installed. To install it: sudo pacman -S openvpn",
+        )
+    })?;
+    let raw = fs::read(&profile.path).map_err(|e| text!("Profil okunamadı: {e}", "Could not read the profile: {e}"))?;
     let (config, removed) = sanitize(&String::from_utf8_lossy(&raw));
 
-    paths::ensure_private_dir(&files.dir).map_err(|e| format!("Geçici dizin açılamadı: {e}"))?;
+    paths::ensure_private_dir(&files.dir)
+        .map_err(|e| text!("Geçici dizin açılamadı: {e}", "Could not open the temporary directory: {e}"))?;
     files.clean();
     let write = |path: &Path, body: &str| {
         fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?.write_all(body.as_bytes())
     };
     write(&files.config, &config)
         .and_then(|()| write(&files.active, &profile.path.to_string_lossy()))
-        .map_err(|e| format!("Geçici profil yazılamadı: {e}"))?;
+        .map_err(|e| text!("Geçici profil yazılamadı: {e}", "Could not write the temporary profile: {e}"))?;
     if !removed.is_empty() {
-        eprintln!("ovpn-tray: profilde yok sayılan ayarlar: {}", removed.join(", "));
+        let what = Lang::load().pick("profilde yok sayılan ayarlar", "ignored profile settings");
+        eprintln!("ovpn-tray: {what}: {}", removed.join(", "));
     }
 
     let out = elevated(&openvpn, &arguments(profile, files, &user_name()))?;
@@ -201,8 +214,8 @@ fn launch(profile: &Profile, files: &Files) -> Result<(), String> {
     Err(text
         .lines()
         .find_map(explain)
-        .or_else(|| text.lines().rev().find(|l| !l.trim().is_empty()).map(str::to_owned))
-        .unwrap_or_else(|| "OpenVPN başlatılamadı.".into()))
+        .or_else(|| text.lines().rev().find(|l| !l.trim().is_empty()).map(Text::raw))
+        .unwrap_or_else(|| text!("OpenVPN başlatılamadı.", "Could not start OpenVPN.")))
 }
 
 /// Komut satırındaki ayarlar `--config`'den sonra geldiği için profili ezer.
@@ -237,7 +250,7 @@ fn arguments(profile: &Profile, files: &Files, user: &str) -> Vec<String> {
 }
 
 /// Önce parolasız sudo'yu dener, izin yoksa sistemin parola penceresini açar.
-fn elevated(program: &Path, args: &[String]) -> Result<Output, String> {
+fn elevated(program: &Path, args: &[String]) -> Result<Output, Text> {
     let sudo = Command::new("sudo").env("LC_ALL", "C").arg("-n").arg(program).args(args).output();
     if let Ok(out) = sudo {
         let refused = !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("sudo:");
@@ -249,9 +262,14 @@ fn elevated(program: &Path, args: &[String]) -> Result<Output, String> {
         .arg(program)
         .args(args)
         .output()
-        .map_err(|_| "Yönetici izni alınamadı: sudo da pkexec de kullanılamıyor.".to_owned())?;
+        .map_err(|_| {
+            text!(
+                "Yönetici izni alınamadı: sudo da pkexec de kullanılamıyor.",
+                "Could not get administrator permission: neither sudo nor pkexec is available.",
+            )
+        })?;
     match out.status.code() {
-        Some(126 | 127) => Err("Yönetici izni verilmedi.".into()),
+        Some(126 | 127) => Err(text!("Yönetici izni verilmedi.", "Administrator permission was not granted.")),
         _ => Ok(out),
     }
 }
@@ -326,14 +344,18 @@ fn wait_gone(pids: &[u32], patience: Duration) -> bool {
 }
 
 /// Verilen süreçleri kapatır ve gerçekten kapanmalarını bekler.
-pub fn close_foreign(tunnels: &[Foreign]) -> Result<(), String> {
+pub fn close_foreign(tunnels: &[Foreign]) -> Result<(), Text> {
     // Onay penceresi açıkken pid başka bir sürece geçmiş olabilir
     let pids: Vec<u32> = tunnels.iter().map(|t| t.pid).filter(|p| is_openvpn(*p)).collect();
     if pids.is_empty() {
         return Ok(());
     }
     elevated(Path::new("/usr/bin/kill"), &pids.iter().map(u32::to_string).collect::<Vec<_>>())?;
-    if wait_gone(&pids, Duration::from_secs(8)) { Ok(()) } else { Err("Diğer OpenVPN bağlantısı kapanmadı.".into()) }
+    if wait_gone(&pids, Duration::from_secs(8)) {
+        Ok(())
+    } else {
+        Err(text!("Diğer OpenVPN bağlantısı kapanmadı.", "The other OpenVPN connection did not close."))
+    }
 }
 
 #[cfg(test)]
