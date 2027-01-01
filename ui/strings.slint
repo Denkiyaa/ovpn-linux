@@ -2,10 +2,10 @@
 export global Strings {
     // src/i18n.rs içindeki Lang::ALL ile aynı sırada
     out property <[string]> names: ["Türkçe", "English"];
-    out property <[string]> codes: ["TR", "EN"];
     in property <int> language: 0;
     private property <bool> en: language == 1;
 
+    out property <string> options: en ? "Options" : "Seçenekler";
     out property <string> language-label: en ? "Language" : "Dil";
     out property <string> profile: en ? "Profile" : "Profil";
     out property <string> profiles: en ? "Profiles" : "Profiller";
@@ -17,6 +17,7 @@ export global Strings {
         ? "Add the .ovpn file from your VPN provider, then connect from here with one click."
         : "VPN sağlayıcından aldığın .ovpn dosyasını ekleyince buradan tek tıkla bağlanırsın.";
 
+    out property <string> auto-connect: en ? "Auto-connect on launch" : "Açılışta otomatik bağlan";
     out property <string> status: en ? "Status" : "Durum";
     out property <string> log: en ? "Log" : "Günlük";
     out property <string> tall-view: en ? "Compact view" : "Dikey görünüm";

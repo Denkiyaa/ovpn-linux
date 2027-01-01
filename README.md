@@ -8,13 +8,14 @@ Linux için, sistem tepsisinde çalışan bir OpenVPN arayüzü. Rust ve [Slint]
 
 - `.ovpn` profillerini ekle, tek tıkla bağlan ya da birinden diğerine geç
 - Profili tek tıkla varsayılan metin düzenleyicinde aç
+- İstersen uygulama açılınca seçili profile kendiliğinden bağlanır
 - Bağlanma adımları OpenVPN'in gerçek durumunu, her adımın süresiyle gösterir
 - Canlı hız grafiği, süre, VPN adresi, indirilen ve yüklenen toplam
 - Hatalar anlaşılır bir cümleyle söylenir, ham günlük bir sekme ötede ve kopyalanabilir
 - Kullanıcı adı ve parola ya da anahtar parolası gerekiyorsa pencerede sorar, diske yazmaz
 - Uygulama çökse bile VPN açık kalır; yeniden açılınca bağlantıyı devralır
 - Dar ve dikey açılır, bir düğmeyle geniş görünüme geçer ve seçimini hatırlar
-- Türkçe ve İngilizce; dil pencereden değiştirilir, seçilmediyse sistem dilini izler
+- Türkçe ve İngilizce; dil seçeneklerden değiştirilir, seçilmediyse sistem dilini izler
 - Açık ve koyu temaya uyar, bellekte yaklaşık 25 MB yer kaplar
 
 <img src="docs/genis.png" width="640" alt="Geniş görünüm: profiller solda, durum sağda">

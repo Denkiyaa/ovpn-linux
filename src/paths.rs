@@ -32,6 +32,11 @@ pub fn wide_view_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/wide-view")
 }
 
+/// Varsa uygulama açılınca seçili profile kendiliğinden bağlanır.
+pub fn auto_connect_file() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/auto-connect")
+}
+
 /// Seçilen arayüz dilini tutan dosya ("tr" ya da "en").
 pub fn language_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/language")
