@@ -7,6 +7,7 @@ Linux için, sistem tepsisinde çalışan bir OpenVPN arayüzü. Rust ve [Slint]
 ## Özellikler
 
 - `.ovpn` profillerini ekle, tek tıkla bağlan ya da birinden diğerine geç
+- Profili tek tıkla varsayılan metin düzenleyicinde aç
 - Bağlanma adımları OpenVPN'in gerçek durumunu, her adımın süresiyle gösterir
 - Canlı hız grafiği, süre, VPN adresi, indirilen ve yüklenen toplam
 - Hatalar anlaşılır bir cümleyle söylenir, ham günlük bir sekme ötede ve kopyalanabilir
@@ -62,6 +63,7 @@ Uygulama OpenVPN'i arka planda başlatır ve durumunu [yönetim arayüzünden](h
 | `src/link.rs` | Bağlantının durum makinesi |
 | `src/session.rs` | OpenVPN sürecini başlatır ve onunla konuşur |
 | `src/tray.rs` | Tepsi simgesi ve menüsü |
+| `src/editor.rs` | Profili metin düzenleyicisinde açar |
 | `src/i18n.rs` | Arayüz dili ve iki dilli metinler |
 | `src/app.rs` | Hepsini arayüze bağlar |
 | `ui/` | Slint arayüzü |

@@ -37,6 +37,17 @@ pub fn language_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/language")
 }
 
+/// `.desktop` dosyalarının arandığı dizinler, öncelik sırasıyla.
+pub fn application_dirs() -> Vec<PathBuf> {
+    let system = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::iter::once(xdg("XDG_DATA_HOME", ".local/share"))
+        .chain(std::env::split_paths(&system))
+        .map(|d| d.join("applications"))
+        .collect()
+}
+
 /// Soketlerin ve çalışan bağlantı kaydının durduğu, yalnızca kullanıcıya açık
 /// geçici dizin.
 pub fn runtime_dir() -> PathBuf {

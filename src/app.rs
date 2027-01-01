@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ksni::blocking::Handle;
-use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{ComponentHandle, LogicalSize, Model as _, SharedString, Timer, TimerMode, VecModel};
 
 use crate::format;
@@ -23,7 +23,7 @@ use crate::profile::{self, Profile};
 use crate::session::{self, Event, Foreign, Session};
 use crate::tray::{self, Action, Tray};
 use crate::ui::{self, AppWindow, Dialog, ProfileItem, StatItem, StepItem, Strings};
-use crate::{instance, paths};
+use crate::{editor, instance, paths};
 
 /// Pencerenin iki görünümdeki boyutu (genişlik, yükseklik)
 const TALL: (f32, f32) = (380.0, 640.0);
@@ -155,6 +155,7 @@ impl App {
         }
         on!(on_select, |app, index| app.select(index));
         on!(on_add_profile, |app| app.pick_files());
+        on!(on_edit_profile, |app| app.edit());
         on!(on_delete_profile, |app| app.ask_delete());
         on!(on_main_clicked, |app| app.main_action());
         on!(on_toggle_view, |app| app.toggle_view());
@@ -178,6 +179,17 @@ impl App {
                 app.quit();
             }
             slint::CloseRequestResponse::HideWindow
+        });
+
+        // Düzenleyiciden dönülünce profildeki değişiklikler görünsün
+        ui.window().on_winit_window_event(|_, event| {
+            if let WindowEvent::Focused(true) = event {
+                on_app(|app| {
+                    app.reload_profiles();
+                    app.refresh();
+                });
+            }
+            EventResult::Propagate
         });
 
         // Bağlıyken süreyi ilerletir
@@ -353,6 +365,29 @@ impl App {
         self.refresh();
     }
 
+    fn edit(&self) {
+        let (path, live) = {
+            let m = self.model.borrow();
+            let Some(p) = m.selected() else { return };
+            (p.path.clone(), m.live().is_some_and(|l| l.path == p.path))
+        };
+        self.model.borrow_mut().notice = live.then(|| {
+            text!(
+                "Profilde yaptığın değişiklikler bir sonraki bağlanışta geçerli olur.",
+                "Changes you make to the profile take effect the next time you connect.",
+            )
+        });
+        self.refresh();
+        thread::spawn(move || {
+            if let Err(why) = editor::open(&path) {
+                on_app(move |app| {
+                    app.model.borrow_mut().notice = Some(why);
+                    app.refresh();
+                });
+            }
+        });
+    }
+
     fn ask_delete(&self) {
         let Some((path, name)) = self.model.borrow().selected().map(|p| (p.path.clone(), p.name.clone())) else {
             return;
@@ -422,6 +457,8 @@ impl App {
     }
 
     fn begin(&self, path: &Path) {
+        // Profil açılıştan beri düzenlenmiş olabilir
+        self.reload_profiles();
         let mut m = self.model.borrow_mut();
         let Some(profile) = m.profile(path).cloned() else { return };
         m.generation += 1;

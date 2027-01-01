@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Phase } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Pressable, Button, ButtonKind, TrashButton, AddButton, ViewButton, Tab, Field } from "widgets.slint";
+import { Pressable, Button, ButtonKind, TrashButton, EditButton, AddButton, ViewButton, Tab, Field } from "widgets.slint";
 
 export { Phase, Theme, Strings }
 
@@ -308,6 +308,7 @@ export component AppWindow inherits Window {
 
     callback select(int);
     callback add-profile;
+    callback edit-profile;
     callback delete-profile;
     callback main-clicked;
     callback toggle-view;
@@ -408,6 +409,10 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     alignment: center;
+                    EditButton { label: Strings.edit-profile; clicked => { root.edit-profile(); } }
+                }
+                VerticalLayout {
+                    alignment: center;
                     TrashButton {
                         label: Strings.delete-profile;
                         enabled: !root.profiles[root.selected].live;
@@ -437,6 +442,10 @@ export component AppWindow inherits Window {
                         font-size: 13px;
                         overflow: elide;
                     }
+                }
+                if root.wide: VerticalLayout {
+                    alignment: center;
+                    EditButton { label: Strings.edit-profile; clicked => { root.edit-profile(); } }
                 }
                 if root.wide: VerticalLayout {
                     alignment: center;
