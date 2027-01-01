@@ -32,6 +32,11 @@ pub fn wide_view_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/wide-view")
 }
 
+/// Seçilen arayüz dilini tutan dosya ("tr" ya da "en").
+pub fn language_file() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("ovpn-tray/language")
+}
+
 /// Soketlerin ve çalışan bağlantı kaydının durduğu, yalnızca kullanıcıya açık
 /// geçici dizin.
 pub fn runtime_dir() -> PathBuf {

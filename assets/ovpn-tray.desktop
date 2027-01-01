@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=OVPN Tray
-Comment=OpenVPN bağlantılarını yönet
+Comment=Manage OpenVPN connections
+Comment[tr]=OpenVPN bağlantılarını yönet
 Exec="@BIN@"
 Icon=ovpn-tray
 Terminal=false
 Categories=Network;
-Keywords=vpn;openvpn;tünel;
+Keywords=vpn;openvpn;tunnel;
+Keywords[tr]=vpn;openvpn;tünel;
 StartupWMClass=ovpn-tray

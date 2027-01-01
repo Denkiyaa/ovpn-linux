@@ -4,20 +4,27 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
+use crate::i18n::{Text, text};
 use crate::mgmt::{Msg, State};
 use crate::profile::Profile;
 
 pub const HISTORY: usize = 60;
 const MAX_LOG: usize = 1000;
 
-const REJECTED: &str = "Sunucu bağlantıyı kabul etmedi. Profilin süresi dolmuş ya da iptal edilmiş olabilir.";
+fn rejected() -> Text {
+    text!(
+        "Sunucu bağlantıyı kabul etmedi. Profilin süresi dolmuş ya da iptal edilmiş olabilir.",
+        "The server refused the connection. The profile may have expired or been revoked.",
+    )
+}
 
-pub const STEPS: [&str; 5] = [
-    "Sunucuya ulaşılıyor",
-    "Kimlik doğrulanıyor",
-    "Ayarlar alınıyor",
-    "Tünel açılıyor",
-    "Rotalar ekleniyor",
+/// Bağlanma adımları: (Türkçe, İngilizce)
+pub const STEPS: [(&str, &str); 5] = [
+    ("Sunucuya ulaşılıyor", "Reaching the server"),
+    ("Kimlik doğrulanıyor", "Authenticating"),
+    ("Ayarlar alınıyor", "Getting settings"),
+    ("Tünel açılıyor", "Opening the tunnel"),
+    ("Rotalar ekleniyor", "Adding routes"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -65,7 +72,7 @@ pub struct Link {
     pub history: VecDeque<(f64, f64)>,
     pub log: VecDeque<LogLine>,
     /// Kullanıcıya gösterilecek son sorun
-    pub problem: Option<String>,
+    pub problem: Option<Text>,
 }
 
 impl Link {
@@ -83,7 +90,7 @@ impl Link {
         self.history.back().copied().unwrap_or_default()
     }
 
-    pub fn fail(&mut self, reason: String) {
+    pub fn fail(&mut self, reason: Text) {
         self.phase = Phase::Failed;
         self.problem = Some(reason);
     }
@@ -95,7 +102,12 @@ impl Link {
             self.problem = None;
         } else if self.phase != Phase::Failed {
             let reason = self.problem.take();
-            self.fail(reason.unwrap_or_else(|| "OpenVPN beklenmedik şekilde kapandı. Ayrıntılar günlükte.".into()));
+            self.fail(reason.unwrap_or_else(|| {
+                text!(
+                    "OpenVPN beklenmedik şekilde kapandı. Ayrıntılar günlükte.",
+                    "OpenVPN closed unexpectedly. See the log for details.",
+                )
+            }));
         }
     }
 
@@ -106,14 +118,17 @@ impl Link {
             Msg::Log { time, text } => self.on_log(*time, text, profile),
             Msg::Fatal(text) => {
                 self.push_log(0, text);
-                self.problem = Some(explain(text).unwrap_or_else(|| text.clone()));
+                self.problem = Some(explain(text).unwrap_or_else(|| Text::raw(text)));
             }
             Msg::PasswordRejected { realm } => {
                 self.problem = Some(match realm.as_str() {
-                    "Private Key" => "Anahtar parolası yanlış.".into(),
-                    "Auth" if profile.asks_login => "Sunucu kullanıcı adını veya parolayı kabul etmedi.".into(),
-                    "Auth" => REJECTED.into(),
-                    other => format!("Kimlik doğrulama reddedildi: {other}"),
+                    "Private Key" => text!("Anahtar parolası yanlış.", "The key password is wrong."),
+                    "Auth" if profile.asks_login => text!(
+                        "Sunucu kullanıcı adını veya parolayı kabul etmedi.",
+                        "The server did not accept the username or password.",
+                    ),
+                    "Auth" => rejected(),
+                    other => text!("Kimlik doğrulama reddedildi: {other}", "Authentication failed: {other}"),
                 });
             }
             Msg::Hold | Msg::NeedPassword { .. } | Msg::Pid(_) => {}
@@ -157,7 +172,10 @@ impl Link {
                     (ip, port) => format!("{ip}:{port}"),
                 };
                 if s.detail == "ERROR" || s.detail == "ROUTE_ERROR" {
-                    self.problem = Some("Bağlandı, ama bazı rotalar eklenemedi. Ayrıntılar günlükte.".into());
+                    self.problem = Some(text!(
+                        "Bağlandı, ama bazı rotalar eklenemedi. Ayrıntılar günlükte.",
+                        "Connected, but some routes could not be added. See the log for details.",
+                    ));
                 }
             }
             State::Reconnecting => {
@@ -172,7 +190,7 @@ impl Link {
                 self.last_bytes = None;
                 self.history.clear();
                 if let Some(why) = reconnect_reason(&s.detail) {
-                    self.problem = Some(why.into());
+                    self.problem = Some(why);
                 }
             }
             // Neden kapandığını asıl `ended` söyler
@@ -220,42 +238,78 @@ impl Link {
     }
 }
 
-fn reconnect_reason(detail: &str) -> Option<&'static str> {
+fn reconnect_reason(detail: &str) -> Option<Text> {
     Some(match detail {
-        "ping-restart" => "Sunucudan yanıt gelmiyor, bağlantı yenileniyor.",
-        "tls-error" => "Sunucu yanıt vermedi, yeniden deneniyor. Port engelli ya da sunucu kapalı olabilir.",
-        "connection-reset" => "Sunucu bağlantıyı kapattı, yeniden deneniyor.",
-        "network-change" => "Ağ değişti, yeniden bağlanılıyor.",
+        "ping-restart" => text!(
+            "Sunucudan yanıt gelmiyor, bağlantı yenileniyor.",
+            "The server stopped responding, renewing the connection.",
+        ),
+        "tls-error" => text!(
+            "Sunucu yanıt vermedi, yeniden deneniyor. Port engelli ya da sunucu kapalı olabilir.",
+            "The server did not respond, trying again. The port may be blocked or the server may be down.",
+        ),
+        "connection-reset" => text!(
+            "Sunucu bağlantıyı kapattı, yeniden deneniyor.",
+            "The server closed the connection, trying again.",
+        ),
+        "network-change" => text!(
+            "Ağ değişti, yeniden bağlanılıyor.",
+            "The network changed, reconnecting.",
+        ),
         // Asıl nedeni günlük ya da parola mesajı zaten söylemiştir
         _ => return None,
     })
 }
 
 /// Bilinen openvpn hatalarını ne yapılacağını söyleyen bir cümleye çevirir.
-pub fn explain(line: &str) -> Option<String> {
+pub fn explain(line: &str) -> Option<Text> {
     let has = |s: &str| line.contains(s);
     Some(if let Some((_, rest)) = line.split_once("Cannot resolve host address: ") {
         let host = rest.split([':', ' ']).next().unwrap_or(rest);
-        format!("“{host}” adresi bulunamadı. İnternet bağlantını ve DNS ayarını kontrol et.")
+        text!(
+            "“{host}” adresi bulunamadı. İnternet bağlantını ve DNS ayarını kontrol et.",
+            "Could not find the address “{host}”. Check your internet connection and DNS settings.",
+        )
     } else if has("TLS key negotiation failed") {
-        "Sunucu yanıt vermiyor. Port engelli ya da sunucu kapalı olabilir.".into()
+        text!(
+            "Sunucu yanıt vermiyor. Port engelli ya da sunucu kapalı olabilir.",
+            "The server is not responding. The port may be blocked or the server may be down.",
+        )
     } else if has("AUTH_FAILED") {
-        REJECTED.into()
+        rejected()
     } else if has("certificate has expired") {
-        "Sertifikanın süresi dolmuş. Yeni bir profil gerekiyor.".into()
+        text!(
+            "Sertifikanın süresi dolmuş. Yeni bir profil gerekiyor.",
+            "The certificate has expired. You need a new profile.",
+        )
     } else if has("certificate is not yet valid") {
-        "Sertifika henüz geçerli değil. Bilgisayarın saatini kontrol et.".into()
+        text!(
+            "Sertifika henüz geçerli değil. Bilgisayarın saatini kontrol et.",
+            "The certificate is not valid yet. Check your computer's clock.",
+        )
     } else if has("VERIFY ERROR") || has("VERIFY KU ERROR") || has("VERIFY EKU ERROR") {
-        "Sunucunun sertifikası doğrulanamadı.".into()
+        text!(
+            "Sunucunun sertifikası doğrulanamadı.",
+            "The server's certificate could not be verified.",
+        )
     } else if has("packet HMAC authentication failed") || has("tls-crypt unwrap error") {
-        "Profildeki TLS anahtarı sunucuyla eşleşmiyor.".into()
+        text!(
+            "Profildeki TLS anahtarı sunucuyla eşleşmiyor.",
+            "The TLS key in the profile does not match the server.",
+        )
     } else if has("Cannot open TUN/TAP") || has("Cannot allocate TUN/TAP") {
-        "Tünel aygıtı açılamadı. “tun” çekirdek modülü yüklü olmayabilir.".into()
+        text!(
+            "Tünel aygıtı açılamadı. “tun” çekirdek modülü yüklü olmayabilir.",
+            "The tunnel device could not be opened. The “tun” kernel module may not be loaded.",
+        )
     } else if has("Network is unreachable") || has("Network unreachable") {
-        "Ağa ulaşılamıyor. İnternet bağlantını kontrol et.".into()
+        text!(
+            "Ağa ulaşılamıyor. İnternet bağlantını kontrol et.",
+            "The network is unreachable. Check your internet connection.",
+        )
     } else if let Some((_, rest)) = line.split_once("Options error: ").filter(|_| !has("[PUSH-OPTIONS]")) {
         // [PUSH-OPTIONS]: route-nopull'un sunucu rotalarını reddetmesi, hata değil
-        format!("Profilde sorun var: {rest}")
+        text!("Profilde sorun var: {rest}", "There is a problem in the profile: {rest}")
     } else {
         return None;
     })
@@ -345,7 +399,7 @@ mod tests {
         feed(&mut l, &p, t0, &[(0, ">LOG:1,N,AUTH: Received control message: AUTH_FAILED"), (1, ">STATE:1,EXITING,auth-failure,,,,,")]);
         l.ended();
         assert_eq!(l.phase, Phase::Failed);
-        assert!(l.problem.unwrap().contains("kabul etmedi"));
+        assert!(l.problem.unwrap().tr.contains("kabul etmedi"));
     }
 
     #[test]
@@ -368,7 +422,7 @@ mod tests {
         let mut l = Link::start(&p, t0);
         feed(&mut l, &p, t0, &[(0, ">STATE:1,WAIT,,,,,,"), (9, ">STATE:60,RECONNECTING,tls-error,,,,,")]);
         assert_eq!(l.phase, Phase::Connecting);
-        assert!(l.problem.unwrap().contains("yanıt vermedi"));
+        assert!(l.problem.unwrap().tr.contains("yanıt vermedi"));
     }
 
     #[test]
@@ -378,14 +432,15 @@ mod tests {
             let p = profile(text);
             let mut l = Link::start(&p, t0);
             feed(&mut l, &p, t0, &[(0, ">PASSWORD:Verification Failed: 'Auth'")]);
-            assert!(l.problem.unwrap().contains(expected));
+            assert!(l.problem.unwrap().tr.contains(expected));
         }
     }
 
     #[test]
     fn dns_errors_name_the_host() {
         let e = explain("RESOLVE: Cannot resolve host address: vpn.example.com:1194 (Name or service not known)");
-        assert!(e.unwrap().starts_with("“vpn.example.com”"));
+        let e = e.unwrap();
+        assert!(e.tr.starts_with("“vpn.example.com”") && e.en.contains("“vpn.example.com”"));
         assert_eq!(explain("Initialization Sequence Completed"), None);
         assert_eq!(explain("Options error: option 'route' cannot be used in this context ([PUSH-OPTIONS])"), None);
         assert!(explain("Options error: Unrecognized option or missing parameter(s) in x:3: foo").is_some());

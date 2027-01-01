@@ -6,6 +6,8 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use crate::i18n::{Lang, Text, text};
+
 /// openvpn root olarak çalıştığı için, profildeki bu satırlar başkasından gelen
 /// bir `.ovpn` dosyasına root yetkisiyle komut çalıştırma ya da dosya yazma
 /// imkânı verir. DNS'i zaten OpenVPN'in kendi `dns-updown` aracı ayarlıyor.
@@ -191,10 +193,11 @@ impl Profile {
             || self.ignored_pushes.iter().any(|f| pushed.starts_with(f.as_str()))
     }
 
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, lang: Lang) -> String {
         match (self.is_split(), self.routes) {
-            (true, 0) => "Yalnızca VPN ağı".into(),
-            (true, n) => format!("Yalnızca {n} adres aralığı"),
+            (true, 0) => lang.pick("Yalnızca VPN ağı", "VPN network only").into(),
+            (true, 1) => lang.pick("Yalnızca 1 adres aralığı", "1 address range only").into(),
+            (true, n) => lang.pick(format!("Yalnızca {n} adres aralığı"), format!("{n} address ranges only")),
             (false, _) => self.remote.host.clone(),
         }
     }
@@ -247,24 +250,30 @@ pub struct Imported {
 
 /// Profili uygulamanın dizinine kopyalar. Yanındaki sertifika/anahtar dosyalarını
 /// içine gömer, böylece asıl klasör silinse de profil çalışır.
-pub fn import(source: &Path, dir: &Path) -> Result<Imported, String> {
-    let raw = fs::read(source).map_err(|e| format!("Dosya okunamadı: {e}"))?;
-    let text = String::from_utf8(raw).map_err(|_| "Bu dosya bir metin dosyası değil.".to_owned())?;
+pub fn import(source: &Path, dir: &Path) -> Result<Imported, Text> {
+    let raw = fs::read(source).map_err(|e| text!("Dosya okunamadı: {e}", "Could not read the file: {e}"))?;
+    let text = String::from_utf8(raw)
+        .map_err(|_| text!("Bu dosya bir metin dosyası değil.", "This file is not a text file."))?;
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
 
     let base = source.parent().unwrap_or(Path::new("/"));
     let body = embed_files(&text, base)?;
     if Profile::parse(source, &body).remote.host.is_empty() {
-        return Err("Bu dosya bir OpenVPN istemci profili değil: içinde sunucu adresi (remote) yok.".into());
+        return Err(text!(
+            "Bu dosya bir OpenVPN istemci profili değil: içinde sunucu adresi (remote) yok.",
+            "This file is not an OpenVPN client profile: it has no server address (remote).",
+        ));
     }
 
-    fs::create_dir_all(dir).map_err(|e| format!("Profil dizini oluşturulamadı: {e}"))?;
+    fs::create_dir_all(dir)
+        .map_err(|e| text!("Profil dizini oluşturulamadı: {e}", "Could not create the profile directory: {e}"))?;
     let stem = source.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let path = write_new(dir, &stem, &body).map_err(|e| format!("Profil kaydedilemedi: {e}"))?;
+    let path = write_new(dir, &stem, &body)
+        .map_err(|e| text!("Profil kaydedilemedi: {e}", "Could not save the profile: {e}"))?;
     Ok(Imported { path, ignored: sanitize(&body).1 })
 }
 
-fn embed_files(text: &str, base: &Path) -> Result<String, String> {
+fn embed_files(text: &str, base: &Path) -> Result<String, Text> {
     let mut out = String::with_capacity(text.len());
     let mut error = None;
     walk(text, |line, tok| {
@@ -284,7 +293,11 @@ fn embed_files(text: &str, base: &Path) -> Result<String, String> {
                 }
                 Err(_) => {
                     error.get_or_insert_with(|| {
-                        format!("Profil “{file}” dosyasını istiyor ama {} içinde bulunamadı.", base.display())
+                        let base = base.display();
+                        text!(
+                            "Profil “{file}” dosyasını istiyor ama {base} içinde bulunamadı.",
+                            "The profile needs the file “{file}”, but it was not found in {base}.",
+                        )
                     });
                 }
             }
@@ -331,7 +344,8 @@ mod tests {
         assert_eq!(p.remote, Remote { host: "vpn.example.com".into(), port: "1194".into(), proto: "UDP".into() });
         assert_eq!(p.routes, 2, "anahtar bloğunun içi sayılmamalı");
         assert!(p.is_split() && p.asks_login);
-        assert_eq!(p.summary(), "Yalnızca 2 adres aralığı");
+        assert_eq!(p.summary(Lang::Tr), "Yalnızca 2 adres aralığı");
+        assert_eq!(p.summary(Lang::En), "2 address ranges only");
     }
 
     #[test]
@@ -405,9 +419,9 @@ mod tests {
         assert_eq!(list(&dst).len(), 2);
 
         fs::remove_file(src.join("ca.crt")).unwrap();
-        assert!(import(&file, &dst).err().unwrap().contains("ca.crt"));
+        assert!(import(&file, &dst).err().unwrap().en.contains("ca.crt"));
         fs::write(&file, "merhaba").unwrap();
-        assert!(import(&file, &dst).err().unwrap().contains("remote"));
+        assert!(import(&file, &dst).err().unwrap().en.contains("remote"));
         fs::remove_dir_all(&tmp).unwrap();
     }
 }

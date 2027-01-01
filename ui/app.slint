@@ -1,8 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Phase } from "theme.slint";
+import { Strings } from "strings.slint";
 import { Pressable, Button, ButtonKind, TrashButton, AddButton, ViewButton, Tab, Field } from "widgets.slint";
 
-export { Phase, Theme }
+export { Phase, Theme, Strings }
 
 export struct ProfileItem { name: string, detail: string, live: bool }
 export struct StepItem { title: string, time: string, done: bool, active: bool }
@@ -51,7 +52,7 @@ component ProfileSelect inherits Pressable {
 
     accessible-role: combobox;
     accessible-value: items[selected].name;
-    label: "Profil";
+    label: Strings.profile;
     height: 44px;
     clicked => { popup.show(); }
     stepped(by) => {
@@ -112,6 +113,78 @@ component ProfileSelect inherits Pressable {
                         selected: i == root.selected;
                         phase: root.phase;
                         clicked => { root.select(i); popup.close(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Dil seçici: düğmede kısa kod, açılan listede dillerin kendi adı
+component LanguageSelect inherits Pressable {
+    callback select(int);
+
+    accessible-role: combobox;
+    accessible-value: Strings.names[Strings.language];
+    label: Strings.language-label;
+    width: 58px;
+    height: 34px;
+    clicked => { popup.show(); }
+    stepped(by) => {
+        if (Strings.language + by >= 0 && Strings.language + by < Strings.names.length) { select(Strings.language + by); }
+    }
+
+    Rectangle {
+        border-radius: root.radius;
+        background: root.hovered ? Theme.raised : transparent;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            Text {
+                text: Strings.codes[Strings.language];
+                color: root.hovered ? Theme.ink : Theme.muted;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Path {
+                    width: 10px; height: 10px;
+                    viewbox-width: 12; viewbox-height: 12;
+                    stroke: Theme.muted; stroke-width: 1.6px;
+                    commands: "M 2 4 L 6 8 L 10 4";
+                }
+            }
+        }
+    }
+    popup := PopupWindow {
+        x: root.width - self.width;
+        y: root.height + 4px;
+        width: 140px;
+        height: Strings.names.length * 38px + 10px;
+        Rectangle {
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 2px;
+                for name[i] in Strings.names: Rectangle {
+                    border-radius: 8px;
+                    background: i == Strings.language ? Theme.raised : option.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: name;
+                    accessible-item-selected: i == Strings.language;
+                    accessible-action-default => { root.select(i); popup.close(); }
+                    option := TouchArea { clicked => { root.select(i); popup.close(); } }
+                    Text {
+                        x: 12px;
+                        text: name;
+                        color: Theme.ink;
+                        font-weight: i == Strings.language ? 600 : 400;
+                        vertical-alignment: center;
                     }
                 }
             }
@@ -238,6 +311,7 @@ export component AppWindow inherits Window {
     callback delete-profile;
     callback main-clicked;
     callback toggle-view;
+    callback select-language(int);
     callback login(string, string);
     callback dialog-accepted;
     callback dialog-cancelled;
@@ -263,7 +337,7 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 12px;
                     Text {
-                        text: "Profiller";
+                        text: Strings.profiles;
                         color: Theme.muted;
                         font-size: 13px;
                         font-weight: 600;
@@ -285,7 +359,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if root.has-profiles: Button { label: "Profil ekle"; clicked => { root.add-profile(); } }
+                if root.has-profiles: Button { label: Strings.add-profile; clicked => { root.add-profile(); } }
             }
         }
 
@@ -295,15 +369,19 @@ export component AppWindow inherits Window {
             padding: root.wide ? 48px : 28px;
             spacing: 10px;
             horizontal-stretch: 1;
-            Text { text: "Henüz profil yok"; font-size: 24px; font-weight: 600; color: Theme.ink; horizontal-alignment: center; }
+            Text { text: Strings.no-profiles; font-size: 24px; font-weight: 600; color: Theme.ink; horizontal-alignment: center; }
             Text {
-                text: "VPN sağlayıcından aldığın .ovpn dosyasını ekleyince buradan tek tıkla bağlanırsın.";
+                text: Strings.no-profiles-hint;
                 color: Theme.muted; wrap: word-wrap; horizontal-alignment: center;
             }
             HorizontalLayout {
                 alignment: center;
                 padding-top: 12px;
-                Button { label: "Profil ekle"; kind: ButtonKind.primary; clicked => { root.add-profile(); } }
+                Button { label: Strings.add-profile; kind: ButtonKind.primary; clicked => { root.add-profile(); } }
+            }
+            HorizontalLayout {
+                alignment: center;
+                LanguageSelect { select(i) => { root.select-language(i); } }
             }
             if root.problem != "": Text {
                 text: root.problem; color: Theme.danger; wrap: word-wrap; horizontal-alignment: center;
@@ -326,12 +404,12 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     alignment: center;
-                    AddButton { label: "Profil ekle"; clicked => { root.add-profile(); } }
+                    AddButton { label: Strings.add-profile; clicked => { root.add-profile(); } }
                 }
                 VerticalLayout {
                     alignment: center;
                     TrashButton {
-                        label: "Profili sil";
+                        label: Strings.delete-profile;
                         enabled: !root.profiles[root.selected].live;
                         clicked => { root.delete-profile(); }
                     }
@@ -353,8 +431,8 @@ export component AppWindow inherits Window {
                     }
                     if root.wide || root.live-elsewhere != "": Text {
                         text: root.live-elsewhere == "" ? root.profile-name
-                            : root.wide ? "\{root.profile-name} (şu an \{root.live-elsewhere} bağlı)"
-                            : "Şu an \{root.live-elsewhere} bağlı";
+                            : root.wide ? Strings.other-connected(root.profile-name, root.live-elsewhere)
+                            : Strings.connected-now(root.live-elsewhere);
                         color: Theme.muted;
                         font-size: 13px;
                         overflow: elide;
@@ -363,7 +441,7 @@ export component AppWindow inherits Window {
                 if root.wide: VerticalLayout {
                     alignment: center;
                     TrashButton {
-                        label: "Profili sil";
+                        label: Strings.delete-profile;
                         enabled: !root.profiles[root.selected].live;
                         clicked => { root.delete-profile(); }
                     }
@@ -394,9 +472,10 @@ export component AppWindow inherits Window {
 
             HorizontalLayout {
                 spacing: 22px;
-                Tab { label: "Durum"; selected: root.tab == 0; clicked => { root.tab = 0; } }
-                Tab { label: "Günlük"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+                Tab { label: Strings.status; selected: root.tab == 0; clicked => { root.tab = 0; } }
+                Tab { label: Strings.log; selected: root.tab == 1; clicked => { root.tab = 1; } }
                 Rectangle { horizontal-stretch: 1; }
+                LanguageSelect { select(i) => { root.select-language(i); } }
                 ViewButton { wide: root.wide; clicked => { root.toggle-view(); } }
             }
 
@@ -456,8 +535,8 @@ export component AppWindow inherits Window {
                             padding-left: 20px;
                             padding-right: 20px;
                             spacing: 16px;
-                            Speed { label: "İndirme"; value: root.down-rate; key: Theme.down; }
-                            Speed { label: "Yükleme"; value: root.up-rate; key: Theme.accent; }
+                            Speed { label: Strings.download; value: root.down-rate; key: Theme.down; }
+                            Speed { label: Strings.upload; value: root.up-rate; key: Theme.accent; }
                             Text {
                                 text: chart.width > 440px ? root.peak : "";
                                 horizontal-stretch: 1;
@@ -473,10 +552,11 @@ export component AppWindow inherits Window {
                         alignment: center;
                         padding: 24px;
                         Text {
-                            text: root.phase == Phase.disconnecting ? "Tünel kapatılıyor"
-                                : root.phase == Phase.failed ? "Ayrıntılar için Günlük sekmesine bak."
-                                : "Bağlanınca trafik burada görünür.";
+                            text: root.phase == Phase.disconnecting ? Strings.closing-tunnel
+                                : root.phase == Phase.failed ? Strings.see-log
+                                : Strings.no-traffic;
                             color: Theme.muted;
+                            wrap: word-wrap;
                             horizontal-alignment: center;
                         }
                     }
@@ -506,7 +586,13 @@ export component AppWindow inherits Window {
                 background: Theme.panel;
                 border-width: Theme.dark ? 0px : 1px;
                 border-color: Theme.line;
-                if root.log-text == "": Text { text: "Bağlanınca OpenVPN'in yazdıkları burada görünür."; color: Theme.muted; }
+                if root.log-text == "": Text {
+                    width: parent.width - 48px;
+                    text: Strings.empty-log;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
                 if root.log-text != "": VerticalLayout {
                     padding: 14px;
                     padding-right: 6px;
@@ -525,7 +611,7 @@ export component AppWindow inherits Window {
                             selection-background-color: Theme.accent;
                             selection-foreground-color: Theme.on-accent;
                             accessible-role: text-input;
-                            accessible-label: "Bağlantı günlüğü";
+                            accessible-label: Strings.connection-log;
                         }
                         function to-end() { self.content-y = min(0px, self.visible-height - self.content-height); }
                         changed content-height => { to-end(); }
@@ -534,7 +620,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         alignment: end;
                         padding-right: 8px;
-                        Button { label: "Günlüğü kopyala"; clicked => { log.select-all(); log.copy(); log.clear-selection(); } }
+                        Button { label: Strings.copy-log; clicked => { log.select-all(); log.copy(); log.clear-selection(); } }
                     }
                 }
             }
@@ -577,12 +663,12 @@ export component AppWindow inherits Window {
                         user := Field {
                             visible: root.login-username;
                             height: root.login-username ? self.preferred-height : 0px;
-                            label: "Kullanıcı adı";
+                            label: Strings.username;
                             text <=> root.login-user;
                             accepted => { pass.grab-focus(); }
                         }
                         pass := Field {
-                            label: "Parola";
+                            label: Strings.password;
                             password: true;
                             accepted => { root.login(user.text, pass.text); }
                         }
@@ -590,7 +676,7 @@ export component AppWindow inherits Window {
                             alignment: end;
                             spacing: 10px;
                             padding-top: 6px;
-                            Button { label: "Vazgeç"; clicked => { root.dialog-cancelled(); } }
+                            Button { label: Strings.cancel; clicked => { root.dialog-cancelled(); } }
                             Button { label: root.dialog-accept; kind: ButtonKind.primary; clicked => { root.login(user.text, pass.text); } }
                         }
                         init => { if (root.login-username && root.login-user == "") { user.grab-focus(); } else { pass.grab-focus(); } }
@@ -599,7 +685,7 @@ export component AppWindow inherits Window {
                         alignment: end;
                         spacing: 10px;
                         padding-top: 6px;
-                        Button { label: "Vazgeç"; clicked => { root.dialog-cancelled(); } }
+                        Button { label: Strings.cancel; clicked => { root.dialog-cancelled(); } }
                         Button {
                             label: root.dialog-accept;
                             kind: root.dialog-danger ? ButtonKind.danger : ButtonKind.primary;
